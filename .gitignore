@@ -1,0 +1,28 @@
+**/[Ll]ibrary/
+**/[Ll]ibrary */
+**/[Tt]emp/
+**/[Oo]bj/
+**/[Ll]ogs/
+**/[Uu]ser[Ss]ettings/
+**/[Bb]uild/
+**/[Bb]uilds/
+**/.vs/
+**/*.csproj
+**/*.sln
+.DS_Store
+
+# Local verification outputs, source backups and running-world checkpoints.
+**/Validation/
+Playgrounds/*
+!Playgrounds/v17-initial-world.json
+*.log
+*.tmp
+
+# Local credentials and signing material.
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
