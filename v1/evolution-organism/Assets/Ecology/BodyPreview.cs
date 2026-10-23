@@ -55,6 +55,12 @@ namespace Ecology
             GUI.DrawTexture(new Rect(panel.x+20,panel.y+108,w-40,h-182),bodyPreviewTexture,ScaleMode.ScaleToFit,false);
             GUI.Label(new Rect(panel.x+24,panel.yMax-62,w-48,50),"轮廓由同一套遗传与变异代码生成。膨大增加组织成本，狭窄连接降低肌力；能否留下后代仍由真实生态决定。",small);
         }
-        void OnGUI(){if(Event.current.type==EventType.Repaint){guiRepaintCount++;lastGuiRepaintFrame=Time.frameCount;}bool enabled=GUI.enabled;if(bodyPreviewOpen)GUI.enabled=false;DrawMainGui();GUI.enabled=enabled;if(bodyPreviewOpen)DrawBodyPreview();}
+        void OnGUI(){
+            HandleWindowShortcut();
+            if(Event.current.type==EventType.Repaint){guiRepaintCount++;lastGuiRepaintFrame=Time.frameCount;}
+            if(clearSearchFocus){GUI.FocusControl(null);clearSearchFocus=false;}
+            bool enabled=GUI.enabled;if(bodyPreviewOpen||helpOpen||confirmReset||saveProtected)GUI.enabled=false;
+            DrawMainGui();GUI.enabled=enabled;if(bodyPreviewOpen)DrawBodyPreview();DrawWorkflowModal();
+        }
     }
 }

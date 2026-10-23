@@ -21,7 +21,7 @@ namespace Ecology
         public bool follow;
         public float zoom=30;
         public string SavePath => saveOverride??Path.Combine(Application.persistentDataPath,"ecology-demo-v9"+(Application.isEditor?"-editor":"")+".json");
-        string ExistingSave(){if(sandboxMode)return File.Exists(SavePath)?SavePath:PreviewCapture.Source;if(previewMode&&PreviewCapture.Source!=null)return PreviewCapture.Source;if(File.Exists(SavePath))return SavePath;foreach(int v in new[]{8,7,6,5}){string prior=SavePath.Replace("-v9","-v"+v);if(File.Exists(prior))return prior;}return null;}
+        string ExistingSave(){if(sandboxMode)return WorldSave.Exists(SavePath)?SavePath:PreviewCapture.Source;if(previewMode&&PreviewCapture.Source!=null)return PreviewCapture.Source;if(WorldSave.Exists(SavePath))return SavePath;foreach(int v in new[]{8,7,6,5}){string prior=SavePath.Replace("-v9","-v"+v);if(WorldSave.Exists(prior))return prior;}return null;}
         Transform environment, population, foodRoot;
         Camera cameraView;
         float accumulator, autosave, uiTimer, terrainTimer;
@@ -53,6 +53,7 @@ namespace Ecology
         float telemetryTimer;
         System.Threading.Tasks.Task saveTask;bool saveAgain;
         Texture2D normalButton, hoverButton;
+        bool saveProtected,loadFailed;string recoveryMessage;
 
         void Start()
         {
@@ -65,39 +66,60 @@ namespace Ecology
             bool automated=Array.Exists(Environment.GetCommandLineArgs(),a=>a.StartsWith("-ecology-",StringComparison.Ordinal));
             sandboxMode=RuntimeEcologyCheck.Argument("-ecology-world")!=null;
             if(sandboxMode)saveOverride=Path.GetFullPath(RuntimeEcologyCheck.Argument("-ecology-world"));
-            stressMode=RuntimeStress.Path!=null;previewMode=sandboxMode||PreviewCapture.Path!=null||stressMode||RuntimeEcologyCheck.Path!=null||RuntimeFlightCheck.Path!=null||RuntimeNavigationCheck.Path!=null;
+            if(!automated&&!Application.isEditor){string recent=WorldSession.Recent();if(recent!=null){sandboxMode=true;saveOverride=recent;}}
+#if UNITY_EDITOR
+            string editorValidationWorld=UnityEditor.SessionState.GetString("Ecology.ValidationWorld","");
+            if(!string.IsNullOrEmpty(editorValidationWorld)){sandboxMode=true;saveOverride=Path.GetFullPath(editorValidationWorld);}
+#endif
+            stressMode=RuntimeStress.Path!=null;previewMode=sandboxMode||RuntimeMorphologyCheck.Path!=null||PreviewCapture.Path!=null||stressMode||RuntimeEcologyCheck.Path!=null||RuntimeFlightCheck.Path!=null||RuntimeNavigationCheck.Path!=null;
             if(stressMode)saveOverride=RuntimeStress.Path+".world.json";
             if(RuntimeEcologyCheck.Path!=null){
                 saveOverride=RuntimeEcologyCheck.Path+".world.json";paused=true;
                 if(int.TryParse(RuntimeEcologyCheck.Argument("-ecology-check-seed"),out int checkSeed))seed=checkSeed;
                 var args=Environment.GetCommandLineArgs();cohesiveFounders=Array.IndexOf(args,"-ecology-check-legacy-spawn")<0;calibratedMeadow=Array.IndexOf(args,"-ecology-check-legacy-resources")<0;
             }
+            if(RuntimeMorphologyCheck.Path!=null){saveOverride=RuntimeMorphologyCheck.Path+".world.json";paused=true;}
             if(RuntimeFlightCheck.Path!=null){saveOverride=RuntimeFlightCheck.Path+".world.json";paused=true;}
             if(RuntimeNavigationCheck.Path!=null){saveOverride=RuntimeNavigationCheck.Path+".world.json";paused=true;}
+            if(!previewMode||sandboxMode){sessionRoot=SavePath;saveOverride=WorldSession.Resolve(sessionRoot);}
+            if(sandboxMode&&!Application.isEditor&&!Application.isBatchMode&&PreviewCapture.Path==null&&!stressMode&&RuntimeEcologyCheck.Path==null&&RuntimeFlightCheck.Path==null&&RuntimeNavigationCheck.Path==null)WorldSession.RememberInteractive(sessionRoot);
             BuildEnvironment();
             // Load directly: constructing a disposable new world first duplicates meshes, physics and caches.
-            bool freshCheck=(RuntimeEcologyCheck.Path!=null||RuntimeFlightCheck.Path!=null||RuntimeNavigationCheck.Path!=null)&&PreviewCapture.Source==null;
+            bool freshCheck=(RuntimeEcologyCheck.Path!=null||RuntimeFlightCheck.Path!=null||RuntimeNavigationCheck.Path!=null||RuntimeMorphologyCheck.Path!=null)&&PreviewCapture.Source==null;
             if(automated&&!previewMode){Debug.LogError("Unsupported ecology automation mode; refusing to open the formal world.");Application.Quit(2);return;}
-            if(Application.isEditor||freshCheck||!TryLoadWorld())ResetWorld();
+            if(freshCheck||!TryLoadWorld()){
+                bool failure=loadFailed;string reason=recoveryMessage;
+                if(failure&&automated&&!sandboxMode){Debug.LogError("Validation input could not be loaded: "+reason);Application.Quit(2);return;}
+                ResetWorld();
+                if(failure){saveProtected=true;paused=true;recoveryMessage=reason;status="存档保护中 · 原文件未覆盖";}
+            }
             heart=new Texture2D(64,64,TextureFormat.RGBA32,false);
             for(int y=0;y<64;y++)for(int x=0;x<64;x++){float a=(x-31.5f)/24,b=(y-28f)/24;float q=a*a+b*b-1;heart.SetPixel(x,y,q*q*q-a*a*b*b*b<=0?new Color(1,.32f,.5f):Color.clear);}heart.Apply();
             font=uiFont ? uiFont : Font.CreateDynamicFontFromOSFont("Arial",18);
             var charset=Resources.Load<TextAsset>("EcologyUiCharset");
-            if(charset)foreach(int size in new[]{14,15,16,17,18,28})font.RequestCharactersInTexture(charset.text,size,FontStyle.Normal);
+            if(charset)foreach(int size in new[]{14,15,16,17})font.RequestCharactersInTexture(charset.text,size,FontStyle.Normal);
+            // Large text has a small fixed vocabulary. Avoid rasterizing the entire inspector alphabet at 28px.
+            font.RequestCharactersInTexture("0123456789.# ×/\n诞生繁殖秒",18,FontStyle.Normal);
+            font.RequestCharactersInTexture("EVOLAB0123456789# ·存活代生命档案个体观察生态报告遗传轮廓预览飞行试验场存档保护创建独立新世界这个",28,FontStyle.Normal);
             ready=true;BuildObservationMap();
             if(PreviewCapture.Path!=null){paused=true;gameObject.AddComponent<PreviewCapture>();}
             if(stressMode)gameObject.AddComponent<RuntimeStress>();
             if(RuntimeFlightCheck.Path!=null)gameObject.AddComponent<RuntimeFlightCheck>();
             if(RuntimeNavigationCheck.Path!=null)gameObject.AddComponent<RuntimeNavigationCheck>();
             if(RuntimeEcologyCheck.Path!=null)gameObject.AddComponent<RuntimeEcologyCheck>();
+            if(RuntimeMorphologyCheck.Path!=null)gameObject.AddComponent<RuntimeMorphologyCheck>();
         }
         public void ResetWorld()
         {
+            if(SavePending){status="请等待保存完成后再创建世界";return;}
+            // Explicit rebuilding gets a separate file; the previous world remains recoverable.
+            if(ready){if(sessionRoot==null)sessionRoot=SavePath;saveOverride=WorldSession.FreshPath(sessionRoot);sandboxMode=true;saveProtected=false;loadFailed=false;}
             physicsStepPending=deferredSave=deferredLoad=false;simulation=new Simulation(seed,TerrainGeometry.CurrentVersion,cohesiveFounders,calibratedMeadow) {externalMotion=true,lineOfSight=PhysicsSight}; selectedId=simulation.state.creatures[0].id;
             var habitat=simulation.InitialHabitat(0);
             accumulator=0;income.Clear();follow=false;observer.following=false;observer.focus=new Vector3(habitat.x,0,habitat.y);zoom=30;observer.zoom=zoom;notices.Clear();lastBirthNotice=simulation.state.nextId-1;ClearViews();
             terrainStream.Update(simulation.state,observer.focus,zoom);
             status="新世界：草、树叶、果实与种子，32 只 slime"; RefreshViews();PresentVegetation();
+            if(ready)BuildObservationMap();
         }
         GameObject Shape(string name,PrimitiveType type,Vector3 position,Vector3 scale,Transform parent,Material material,bool keepCollider=false)
         {
@@ -196,6 +218,16 @@ namespace Ecology
         }
         bool AdvanceSlice()
         {
+            if(saveProtected)return true;
+            try{return AdvancePhysicsSlice();}
+            catch(Exception error){
+                if(previewMode&&!sandboxMode)throw; // QA must fail loudly rather than masquerading as progress.
+                paused=true;saveProtected=true;physicsStepPending=deferredSave=deferredLoad=false;accumulator=0;
+                recoveryMessage="模拟已暂停，防止异常状态覆盖上次有效存档。"+error.Message;status="模拟保护中 · 可读取上次存档";Debug.LogException(error);return true;
+            }
+        }
+        bool AdvancePhysicsSlice()
+        {
             if(!physicsStepPending)BeginAdvance();
             double driveStarted=Time.realtimeSinceStartupAsDouble;
             foreach(var c in simulation.state.creatures)if(views.TryGetValue(c.id,out var view))view.Drive(c,simulation,physicsDt,(float)(simulation.state.time%(Math.PI*2/Math.Max(.01f,c.genome.speed*4)))+physicsSubstep*physicsDt);
@@ -215,7 +247,7 @@ namespace Ecology
             TickFlightLab();
             SustainSimulationActivity();double updateStarted=Time.realtimeSinceStartupAsDouble;performance.BeginFrame();
             CompleteSave();
-            if(!paused)accumulator=Mathf.Min(accumulator+Mathf.Min(Time.unscaledDeltaTime,.25f)*simulationSpeed,simulationSpeed*.5f);
+            if(!paused&&!saveProtected)accumulator=Mathf.Min(accumulator+Mathf.Min(Time.unscaledDeltaTime,.25f)*simulationSpeed,simulationSpeed*.5f);
             if(!paused||physicsStepPending){
                 double started=Time.realtimeSinceStartupAsDouble;int slices=0;
                 while((physicsStepPending||!paused&&accumulator>=Simulation.StepSeconds)&&slices++<600){
@@ -240,7 +272,8 @@ namespace Ecology
         public void SearchAndLock(string query)
         {
             if(!int.TryParse(query.Trim().TrimStart('#'),out int id) || id<1){status="请输入有效的生物编号";return;}
-            var c=simulation.Find(id);if(c==null){status=id<simulation.state.nextId?$"#{id} 已死亡":$"找不到 #{id}";return;}
+            var c=simulation.Find(id);if(c==null){var record=EvolutionEvidence.Find(simulation.state,id);if(record!=null){selectedId=id;showEcologyReport=false;inspectorTab=2;clearSearchFocus=true;searchHasFocus=false;if(follow)ReleaseFollow();status=$"打开 #{id} 的生命档案";}else status=id<simulation.state.nextId?$"#{id} 已死亡，详细记录已超出保留范围":$"找不到 #{id}";return;}
+            showEcologyReport=false;clearSearchFocus=true;searchHasFocus=false;
             selectedId=id;follow=true;observer.following=true;zoom=Mathf.Min(zoom,5);observer.zoom=zoom;
             observer.focus=new Vector3(c.position.x,c.bodyHeight,c.position.y);status=$"已锁定 #{id}";
         }
@@ -253,14 +286,16 @@ namespace Ecology
         {
             observer.zoom=zoom;observer.following=follow;
             var mouse=Mouse.current;
-            if(mouse!=null&&!bodyPreviewOpen){Vector2 p=mouse.position.ReadValue();if(p.x>Screen.width*ViewLeft && p.x<Screen.width*ViewRight){
+            HandleObserverKeys();
+            if(mouse!=null){Vector2 p=mouse.position.ReadValue();if(ObserverInputAllowed(p)){
                 observer.Zoom(mouse.scroll.ReadValue().y);zoom=observer.zoom;
                 if(mouse.middleButton.isPressed){if(follow)ReleaseFollow();observer.Pan(mouse.delta.ReadValue(),Screen.height);}
                 if(mouse.rightButton.isPressed)observer.Rotate(mouse.delta.ReadValue());
                 if(mouse.leftButton.wasPressedThisFrame && Physics.Raycast(cameraView.ScreenPointToRay(p),out var hit,5000)){
+                    clearSearchFocus=true;searchHasFocus=false;
                     var view=hit.collider.GetComponentInParent<PhysicsCreature>();var body=hit.collider.attachedRigidbody;
                     for(int i=0;view==null && body!=null && i<3;i++){view=body.GetComponent<PhysicsCreature>();var joint=body.GetComponent<HingeJoint>();body=joint?joint.connectedBody:null;}
-                    if(view)selectedId=view.id;
+                    if(view){selectedId=view.id;showEcologyReport=false;searchHasFocus=false;}
                     else {float nearest=hit.distance;var ray=cameraView.ScreenPointToRay(p);foreach(var candidate in views.Values){
                         if(candidate.skin.GetComponent<Renderer>().bounds.IntersectRay(ray,out float depth) && depth<nearest){nearest=depth;selectedId=candidate.id;}
                         if(candidate.contactRig!=null && candidate.contactRig.Hit(ray,ref nearest))selectedId=candidate.id;
@@ -276,6 +311,9 @@ namespace Ecology
             cameraView.transform.LookAt(cameraFocus);cameraView.orthographic=true;cameraView.orthographicSize=zoom;
             cameraView.farClipPlane=Mathf.Max(1500,Vector3.Distance(cameraFocus,cameraView.transform.position)+zoom*5+100);
             cameraView.rect=new Rect(ViewLeft,0,ViewRight-ViewLeft,1);
+            RenderSettings.fog=true;RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogColor=cameraView.backgroundColor;
+            float cameraDistance=Vector3.Distance(cameraFocus,cameraView.transform.position);
+            RenderSettings.fogStartDistance=cameraDistance+zoom*2;RenderSettings.fogEndDistance=cameraDistance+Mathf.Max(140,zoom*7);
         }
         bool Project(Vector3 point,float scale,out Vector2 ui)
         {
@@ -301,14 +339,15 @@ namespace Ecology
         }
         public void Save()
         {
+            if(saveProtected){status="读取失败保护中 · 请重试读取或创建独立新世界";return;}
             if(simulation==null||previewMode&&!stressMode&&!sandboxMode)return;
             if(physicsStepPending){deferredSave=true;status="本物理步结束后保存";return;}
             if(saveTask!=null){saveAgain=true;status="正在保存最新世界";return;}
             try{
                 // Clone only plain state on the main thread. Serialize/write an isolated snapshot.
-                double started=Time.realtimeSinceStartupAsDouble;var snapshot=simulation.state.Snapshot();string path=SavePath;
+                double started=Time.realtimeSinceStartupAsDouble;var snapshot=CaptureWorld();string path=SavePath;
                 performance.maxSnapshotMs=Mathf.Max(performance.maxSnapshotMs,(float)((Time.realtimeSinceStartupAsDouble-started)*1000));
-                saveTask=System.Threading.Tasks.Task.Run(()=>WorldSave.Write(snapshot,path));status="正在后台保存";
+                string root=sessionRoot;saveTask=System.Threading.Tasks.Task.Run(()=>{WorldSave.Write(snapshot,path);if(WorldSession.IsFork(root,path))WorldSession.Select(root,path);});status="正在后台保存";
             }catch(Exception error){status="保存失败："+error.Message;Debug.LogError(status);}
         }
         void CompleteSave()
@@ -329,14 +368,15 @@ namespace Ecology
             try
             {
                 string source=ExistingSave();
-                if(source==null||!File.Exists(source)) {status="还没有存档";return false;}
-                var loaded=new Simulation(JsonUtility.FromJson<WorldState>(File.ReadAllText(source))) {externalMotion=true,lineOfSight=PhysicsSight};
+                if(source==null||!WorldSave.Exists(source)) {status="还没有存档";return false;}
+                var saved=WorldSave.Read(source,out bool recovered);
+                var loaded=new Simulation(saved) {externalMotion=true,lineOfSight=PhysicsSight};
                 simulation=loaded;income.Clear();notices.Clear();lastBirthNotice=simulation.state.nextId-1;terrainStream.Update(simulation.state,observer.focus,zoom);ClearViews();RefreshViews();accumulator=0;
                 selectedId=simulation.state.creatures.Count>0?simulation.state.creatures[0].id:0;
-                if(selectedId>0)SearchAndLock(selectedId.ToString());
-                status="已恢复基因、资源、亲缘和随机状态";UpdateSummary();return true;
+                RestoreObservation(saved.observation);
+                saveProtected=loadFailed=false;status=recovered?"主存档损坏 · 已从上次有效备份恢复":"已恢复基因、资源、亲缘和随机状态";BuildObservationMap();UpdateSummary();return true;
             }
-            catch(Exception e) {status="读取失败："+e.Message;Debug.LogError(status);return false;}
+            catch(Exception e) {loadFailed=true;recoveryMessage=e.Message;status="读取失败："+e.Message;Debug.LogWarning(status);return false;}
         }
         int guiRepaintCount,lastGuiRepaintFrame;
         [Serializable] class RuntimeStatus
@@ -344,7 +384,7 @@ namespace Ecology
             public double time;
             public int frame, population, births, deaths, physicsBodies, selected;
             public bool following;
-            public bool paused, focused;
+            public bool paused, focused,protectedWorld;
             public int terrainTiles;
             public double energyError;
             public long allocatedBytes;
@@ -356,14 +396,14 @@ namespace Ecology
             if(simulation==null||previewMode&&!stressMode&&!sandboxMode)return;
             int moving=0,movingIntent=0,sleeping=0;foreach(var c in simulation.state.creatures){if(LocomotionIntent.Moving(c))movingIntent++;if(c.actualSpeed>.015f)moving++;if(views.TryGetValue(c.id,out var view)&&view.body.IsSleeping())sleeping++;}
             var s=new RuntimeStatus{ecologyMs=performance.ecologyMs,driveMs=performance.driveMs,physicsMs=performance.physicsMs,ecologySteps=performance.ecologySteps,moving=moving,movingIntent=movingIntent,sleeping=sleeping,grassPatchCells=simulation.state.grassPatches?.Count??0,time=simulation.state.time,frame=Time.frameCount,population=simulation.state.creatures.Count,
-                births=simulation.state.births,deaths=simulation.state.deaths,paused=paused,focused=Application.isFocused,terrainTiles=terrainStream.LoadedCount,energyError=simulation.EnergyError(),
+                births=simulation.state.births,deaths=simulation.state.deaths,paused=paused,protectedWorld=saveProtected,focused=Application.isFocused,terrainTiles=terrainStream.LoadedCount,energyError=simulation.EnergyError(),
                 guiRepaints=guiRepaintCount,lastGuiRepaintFrame=lastGuiRepaintFrame,operatingActivityActive=OperatingActivityActive,format=simulation.state.version,requestedRate=simulationSpeed,actualRate=actualSimulationRate,maxFrameMs=performance.maxFrameMs,maxUpdateMs=performance.maxUpdateMs,maxStreamingMs=performance.maxStreamingMs,maxSnapshotMs=performance.maxSnapshotMs,timingFrames=performance.frames,framesOver100Ms=performance.over100ms,saving=SavePending,
                 selected=selectedId,following=follow,physicsBodies=population?population.GetComponentsInChildren<Rigidbody>().Length:0,
                 allocatedBytes=UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong()};
             Directory.CreateDirectory(Path.GetDirectoryName(SavePath));File.WriteAllText(Path.ChangeExtension(SavePath,"status.json"),JsonUtility.ToJson(s));
         }
-        void OnApplicationQuit() { if(ready&&(!previewMode||sandboxMode)) {
-            try{FinishPendingStep();if(saveTask!=null)saveTask.GetAwaiter().GetResult();WorldSave.Write(simulation.state.Snapshot(),SavePath);WriteTelemetry();}
+        void OnApplicationQuit() { if(ready&&!saveProtected&&(!previewMode||sandboxMode)) {
+            try{FinishPendingStep();if(saveTask!=null)saveTask.GetAwaiter().GetResult();WorldSave.Write(CaptureWorld(),SavePath);if(WorldSession.IsFork(sessionRoot,SavePath))WorldSession.Select(sessionRoot,SavePath);WriteTelemetry();}
             catch(Exception error){Debug.LogError("退出保存失败："+error.Message);}
         } }
         void OnApplicationFocus(bool focused) { Application.targetFrameRate=focused?60:20; }
@@ -405,17 +445,18 @@ namespace Ecology
         void DrawMainGui()
         {
             if(!ready)return;Styles();GUI.contentColor=Color.white;
-            float scale=Mathf.Min(Screen.width/1600f,Screen.height/1000f);
+            float scale=UiScale(Screen.width,Screen.height);
             if(scale<.05f)return;GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
             float width=Screen.width/scale,height=Screen.height/scale;
             float left=width*ViewLeft,rightX=width*ViewRight,right=width-rightX;
             DrawDashboard(scale,width,height,left,rightX);
             var c=simulation.Find(selectedId);
             GUILayout.BeginArea(new Rect(rightX+24,22,right-48,height-44));
-            if(showEcologyReport||c==null&&simulation.state.creatures.Count==0){DrawEcologyReport();GUILayout.EndArea();return;}
+            if(showEcologyReport||c==null&&simulation.state.creatures.Count==0&&EvolutionEvidence.Find(simulation.state,selectedId)==null){DrawEcologyReport();GUILayout.EndArea();return;}
             if(c==null)
             {
                 GUILayout.Label("个体观察",title);GUILayout.Space(24);
+                if(EvolutionEvidence.Find(simulation.state,selectedId)!=null){GUILayout.Label($"生命档案 #{selectedId}",accent);DrawLineage(selectedId);GUILayout.EndArea();return;}
                 var death=simulation.state.recentDeaths?.Find(d=>d.id==selectedId);
                 if(death!=null){GUILayout.Label($"#{death.id} · {death.cause}",accent);Row("谱系 / 寿命",$"{death.generation} 层 / {death.age:F0} 秒");Row("留下后代",death.children.ToString());Row("累计活动",$"{death.distance:F1} m");Row("最后行为",death.lastAction??"未知");}
                 GUILayout.Label("点击岛上的生物，查看实时属性和可折叠的遗传变量。",label);
@@ -423,6 +464,9 @@ namespace Ecology
             }
             GUILayout.Label($"生命档案  #{c.id}",title);
             GUILayout.Label(c.motion+"  /  "+c.action,accent);GUILayout.Space(12);
+            InspectorTabs();
+            if(inspectorTab==2){DrawLineage(c.id);GUILayout.EndArea();return;}
+            if(inspectorTab==3){DrawBehavior(c);GUILayout.EndArea();return;}
             DrawVitalMeter("能量储备",c.energy,Simulation.CapacityForGenome(c.genome),new Color(.36f,.82f,.64f));
             DrawVitalMeter("身体健康",c.health,Simulation.MaxHealth(c),new Color(.45f,.69f,.94f));
             GUILayout.Space(10);
@@ -432,6 +476,7 @@ namespace Ecology
             GUILayout.Label(IncomeText(c),small);
             GUILayout.Label(BalanceText(c),accent);
             GUILayout.Space(12);
+            if(inspectorTab==0){DrawCreatureOverview(c);GUILayout.EndArea();return;}
             propertyScroll=GUILayout.BeginScrollView(propertyScroll);
             GUILayout.Label("实时属性",accent);
             Row("亲缘",c.mother==0?"初始个体":$"#{c.mother} × #{c.father}");

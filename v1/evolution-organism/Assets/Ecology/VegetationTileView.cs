@@ -16,10 +16,11 @@ namespace Ecology
                 if(index<0)continue;var patch=ResourcePatch.At(index,world);if(patch.grass+patch.leaves+patch.seeds<=0)continue;
                 var cell=new Cell{index=index,start=positions.Count,rootStart=basePoints.Count,capacity=patch.grass,seedCapacity=patch.seeds,growth=new float[LocalGrass.Count]};for(int j=0;j<cell.growth.Length;j++)cell.growth[j]=-1;
                 for(int tuft=0;tuft<(patch.grass>0?LocalGrass.Count:0);tuft++){
-                    var p=LocalGrass.Center(index,tuft)+new Vector2(Noise(index,tuft*3)-.5f,Noise(index,tuft*3+1)-.5f)*.4f;
-                    var foot=new Vector3(p.x,TerrainGeometry.For(world).Height(p)+.025f,p.y);float height=.10f+Noise(index,tuft*3+2)*.13f;
-                    basePoints.Add(foot);
                     for(int blade=0;blade<3;blade++){
+                        float scatter=blade*Mathf.PI*2/3+Noise(index,tuft+17)*6.28f;
+                        var p=LocalGrass.Center(index,tuft)+new Vector2(Mathf.Cos(scatter),Mathf.Sin(scatter))*(.4f+Noise(index,tuft*7+blade)*.28f);
+                        var foot=new Vector3(p.x,TerrainGeometry.For(world).Height(p)+.025f,p.y);float height=.18f+Noise(index,tuft*3+blade+2)*.14f;
+                        basePoints.Add(foot);
                         float angle=Noise(index,tuft+23)*6.28f+blade*2.1f;Vector3 side=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*.09f;
                         int n=positions.Count;positions.Add(foot-side);positions.Add(foot+side);positions.Add(foot+Vector3.up*height+side*.9f);
                         for(int i=0;i<3;i++)shades.Add((i==2?new Color(.55f,.64f,.28f):new Color(.22f,.39f,.16f)).linear);
@@ -76,12 +77,15 @@ namespace Ecology
         {
             bool changed=false;
             foreach(var cell in cells){
+                double recovery=cell.capacity>0?GrassAppearance.Recovery(world,cell.index,ResourcePatch.At(cell.index,world).grassTime):1;
                 if(cell.capacity>0)for(int tuft=0;tuft<LocalGrass.Count;tuft++){
-                    float fraction=Mathf.Clamp01((float)(LocalGrass.Stock(world,cell.index,tuft)/(cell.capacity/LocalGrass.Count)));
+                    float fraction=GrassAppearance.Fraction(LocalGrass.Stock(world,cell.index,tuft),cell.capacity/LocalGrass.Count,recovery);
                     if(Mathf.Abs(fraction-cell.growth[tuft])<.015f)continue;
-                    cell.growth[tuft]=fraction;changed=true;float growth=fraction>.02f?Mathf.Sqrt(fraction):0;
-                    var root=roots[cell.rootStart+tuft];
-                    for(int j=0;j<9;j++){int v=cell.start+tuft*9+j;vertices[v]=root+(rest[v]-root)*growth;}
+                    cell.growth[tuft]=fraction;changed=true;
+                    for(int blade=0;blade<3;blade++){
+                        float growth=GrassAppearance.Shoot(fraction,cell.index,tuft,blade);var root=roots[cell.rootStart+tuft*3+blade];
+                        for(int j=0;j<3;j++){int v=cell.start+tuft*9+blade*3+j;vertices[v]=root+(rest[v]-root)*growth;}
+                    }
                 }
                 float seedFraction=cell.seedCapacity>0?Mathf.Clamp01((float)(world.seeds[cell.index]/cell.seedCapacity)):0;
                 if(Mathf.Abs(seedFraction-cell.seedFraction)>.01f||seedFraction==0&&cell.seedFraction!=0){cell.seedFraction=seedFraction;changed=true;float growth=Mathf.Pow(seedFraction,1f/3);for(int j=0;j<cell.seedCount;j++){int v=cell.seedStart+j;var root=roots[cell.seedRootStart+j/12];vertices[v]=root+(rest[v]-root)*growth;}}

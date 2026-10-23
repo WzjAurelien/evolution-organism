@@ -59,6 +59,8 @@ namespace Ecology
         public float lifespan=3600,maxFlightHeight,foodPlanUntil;public int foodPlanCell=-1;
         public int plantKind;
         public Experience[] memories; public int memoryCount;
+        public TraversalMemory travelMemory;
+        public int foodPlanSlot=-1,foodPlanKind;public Vector2 foodPlanPoint;public float foodReviewAt,foodPlanHeight;
         public float learnedTravelSpeed,nextFoodMemoryAt,travelCheckAt;public Vector2 travelOrigin,travelGoal;
         public float learnedGroundCost,learnedAirCost,learnedGroundSpeed,learnedAirSpeed;
         public bool movementObservationReady;public int movementRevision,movementMode;
@@ -94,7 +96,7 @@ namespace Ecology
         public string feeding="未进食";
         public bool ateLastStep;
         public string action;
-        public Creature Snapshot(){var c=(Creature)MemberwiseClone();c.navigation=null;c.genome=genome.Copy();if(matureGenome!=null)c.matureGenome=matureGenome.Copy();if(gutRaw!=null)c.gutRaw=(double[])gutRaw.Clone();if(gutUsable!=null)c.gutUsable=(double[])gutUsable.Clone();if(memories!=null)c.memories=(Experience[])memories.Clone();c.wingJoints=new List<WingJointState>();if(wingJoints!=null)foreach(var w in wingJoints)c.wingJoints.Add(w.Copy());return c;}
+        public Creature Snapshot(){var c=(Creature)MemberwiseClone();c.navigation=null;c.genome=genome.Copy();if(matureGenome!=null)c.matureGenome=matureGenome.Copy();if(gutRaw!=null)c.gutRaw=(double[])gutRaw.Clone();if(gutUsable!=null)c.gutUsable=(double[])gutUsable.Clone();if(memories!=null)c.memories=(Experience[])memories.Clone();c.travelMemory=travelMemory?.Copy();c.wingJoints=new List<WingJointState>();if(wingJoints!=null)foreach(var w in wingJoints)c.wingJoints.Add(w.Copy());return c;}
     }
     [Serializable] public class Food
     {
@@ -136,17 +138,24 @@ namespace Ecology
         public List<BirthRecord> recentBirths=new List<BirthRecord>();
         public List<DeathRecord> recentDeaths=new List<DeathRecord>();
         public List<PopulationSample> populationHistory=new List<PopulationSample>();
+        public int evidenceRevision,retiredLifeRecords;public double evidenceEpoch;
+        public List<LifeRecord> lifeRecords=new List<LifeRecord>();
+        public ObservationBookmark observation;
+        [NonSerialized] public Dictionary<int,LifeRecord> lifeIndex;
+        [NonSerialized] public SelectionAudit selectionAudit;
         public WorldState Snapshot()
         {
             var copy=(WorldState)MemberwiseClone();
             if(founderHabitats!=null)copy.founderHabitats=(Vector2[])founderHabitats.Clone();
-            copy.terrain=terrain;copy.resourceCache=null;copy.grassPatchIndex=null;copy.grassPatches=new List<GrassPatchState>();if(grassPatches!=null)foreach(var p in grassPatches)copy.grassPatches.Add(p.Copy());
+            copy.selectionAudit=null;copy.terrain=terrain;copy.resourceCache=null;copy.grassPatchIndex=null;copy.grassPatches=new List<GrassPatchState>();if(grassPatches!=null)foreach(var p in grassPatches)copy.grassPatches.Add(p.Copy());
             copy.fruits=(double[])fruits.Clone();copy.seeds=(double[])seeds.Clone();copy.grass=(double[])grass.Clone();copy.leaves=(double[])leaves.Clone();copy.vegetationTime=(double[])vegetationTime.Clone();
             copy.creatures=new List<Creature>(creatures.Count);foreach(var c in creatures)copy.creatures.Add(c.Snapshot());
             copy.foods=new List<Food>(foods.Count);foreach(var f in foods)copy.foods.Add(f.Snapshot());
             copy.recentBirths=new List<BirthRecord>(recentBirths.Count);foreach(var b in recentBirths)copy.recentBirths.Add(b.Snapshot());
             copy.recentDeaths=new List<DeathRecord>();if(recentDeaths!=null)foreach(var d in recentDeaths)copy.recentDeaths.Add(d.Copy());
             copy.populationHistory=new List<PopulationSample>();if(populationHistory!=null)foreach(var sample in populationHistory)copy.populationHistory.Add(sample.Copy());
+            copy.lifeIndex=null;copy.lifeRecords=new List<LifeRecord>();if(lifeRecords!=null)foreach(var record in lifeRecords)copy.lifeRecords.Add(record.Copy());
+            copy.observation=observation?.Copy();
             return copy;
         }
     }
@@ -183,6 +192,7 @@ namespace Ecology
                 var c=NewCreature(g,point,CapacityForGenome(g)*.5f,0,0,1);
                 state.creatures.Add(c);state.injectedEnergy+=c.energy+c.tissueEnergy;
             }
+            EvolutionEvidence.Initialize(state,false);
         }
         public Simulation(WorldState saved)
         {
@@ -197,6 +207,9 @@ namespace Ecology
                 organ.upperFraction=.5f;organ.rootFlare=1.3f;organ.tipRatio=.55f;organ.bulge=organ.aspect=organ.footWidth=organ.footLength=1;organ.sectionPower=2;organ.curvature=0;
             }
             foreach(var c in state.creatures){
+                // Historical Unity JSON materializes a null blueprint as an empty Genome.
+                // Repair only that exact adult sentinel; genuine malformed blueprints still fail validation.
+                if(GenomeValidation.EmptyBlueprint(c.matureGenome)&&c.growthScale>=.999f)c.matureGenome=null;
                 if(state.version<9){c.genome.trophicBias=.7f;c.genome.fiberDigest=.65f;c.lifespan=3600;}
                 if(c.gutRaw!=null&&c.gutRaw.Length==0)c.gutRaw=null;if(c.gutUsable!=null&&c.gutUsable.Length==0)c.gutUsable=null;
                 c.terrain=Terrain;ExperienceMemory.Normalize(c);if(c.matureGenome==null)c.growthScale=1;
@@ -215,6 +228,7 @@ namespace Ecology
             if(state.realismRevision<1){state.realismRevision=1;state.seasonalClimate=state.time>0;state.climateEpoch=state.time;}
             state.version=9;
             AssertInvariants();
+            EvolutionEvidence.Initialize(state,true);
         }
         uint Next()
         {
@@ -363,16 +377,17 @@ namespace Ecology
             float fromA=Mathf.Min(a.energy*.4f,Capacity(a)*.25f),fromB=Mathf.Min(b.energy*.4f,Capacity(b)*.25f);
             var neonatal=DevelopedGenome(genome,NewbornScale);double tissue=TissueForGenome(neonatal);
             if(fromA+fromB<tissue+.2)return;
+            // Resolve a nearby non-overlapping land site before deducting the parents' investment.
+            if(!BirthSite.TryFind(this,neonatal,a,b,out var birthPoint)){a.cooldown=b.cooldown=15;return;}
             float birthCost=Mathf.Min(.4f,(fromA+fromB)*.2f);
             float childEnergy=Mathf.Min(CapacityForGenome(neonatal)*.6f,(float)(fromA+fromB-birthCost-tissue));
             float beforeA=a.energy,beforeB=b.energy;a.energy-=fromA;b.energy-=fromB;
             double paidA=(double)beforeA-a.energy,paidB=(double)beforeB-b.energy;
             a.reproductiveInvestment+=(float)paidA;b.reproductiveInvestment+=(float)paidB;
             state.spentEnergy+=paidA+paidB-childEnergy-tissue;
-            var child=NewCreature(genome,(a.position+b.position)*.5f,childEnergy,a.id,b.id,Math.Max(a.generation,b.generation)+1);
+            var child=NewCreature(genome,birthPoint,childEnergy,a.id,b.id,Math.Max(a.generation,b.generation)+1);
             child.inheritedChange=change;child.parentMeanSize=(InheritedGenome(a).size+InheritedGenome(b).size)*.5f;child.parentMeanLegs=(a.genome.LimbCount+b.genome.LimbCount)*.5f;child.parentMeanWings=(a.genome.WingCount+b.genome.WingCount)*.5f;
-            Vector2 outward=new Vector2(Range(-1,1),Range(-1,1)).normalized;
-            child.position+=outward*(a.genome.size+b.genome.size+genome.size+.4f);
+            Vector2 outward=(birthPoint-(a.position+b.position)*.5f).normalized;
             child.goal=child.position+outward*7;
             a.children++;b.children++;a.cooldown=b.cooldown=RecoverySeconds;
             a.lastMate=b.id;b.lastMate=a.id;
@@ -381,6 +396,7 @@ namespace Ecology
             a.disperseUntil=a.age+50;b.disperseUntil=b.age+50;
             a.goal=a.position+outward*6;b.goal=b.position-outward*6;
             state.creatures.Add(child);presentationRevision++; state.births++;if(change!="双亲重组")state.structuralMutations++; state.highestGeneration=Math.Max(state.highestGeneration,child.generation);
+            EvolutionEvidence.Birth(state,child,a,b);
             state.recentBirths.Add(new BirthRecord { id=child.id,mother=a.id,father=b.id,generation=child.generation,
                 limbs=genome.LimbCount,time=state.time,change=change });
             if(state.recentBirths.Count>40) state.recentBirths.RemoveAt(0);
@@ -429,6 +445,7 @@ namespace Ecology
                 if(c.energy<=.001f || c.health<=0 || c.age>c.lifespan)RemoveCreature(c,false);
             }
             RecordPopulation();
+            if((int)(state.time/5)!=(int)((state.time-dt)/5))EvolutionEvidence.Observe(state);
         }
         public void Charge(Creature c,float energy)
         {
@@ -444,25 +461,29 @@ namespace Ecology
         }
         public void AssertInvariants()
         {
+            if(!double.IsFinite(state.time)||state.time<0||!double.IsFinite(state.injectedEnergy)||!double.IsFinite(state.spentEnergy)||!double.IsFinite(state.deathEnergy))throw new Exception("Invalid world clock or energy ledger.");
+            if(state.lifeRecords!=null&&state.lifeRecords.Count>EvolutionEvidence.Capacity)throw new Exception("Life record budget exceeded.");
             LocalGrass.Validate(state);
             if(state.creatures.Count>PopulationBudget || state.foods.Count>FoodBudget) throw new Exception("World budget exceeded.");
             if(state.grass==null || state.leaves==null || state.fruits==null || state.seeds==null || state.vegetationTime==null || state.grass.Length!=VegetationField.Count || state.leaves.Length!=VegetationField.Count || state.fruits.Length!=VegetationField.Count || state.seeds.Length!=VegetationField.Count || state.vegetationTime.Length!=VegetationField.Count)throw new Exception("Invalid vegetation state.");
-            for(int i=0;i<VegetationField.Count;i++)if(double.IsNaN(state.grass[i]) || double.IsInfinity(state.grass[i]) || state.grass[i]<0 || state.leaves[i]<0 || !double.IsFinite(state.fruits[i]) || !double.IsFinite(state.seeds[i]) || state.fruits[i]<0 || state.seeds[i]<0)throw new Exception("Invalid vegetation stock.");
-            foreach(var food in state.foods)if(double.IsNaN(food.energy)||food.energy<0)throw new Exception("Invalid carcass.");
+            for(int i=0;i<VegetationField.Count;i++)if(!double.IsFinite(state.grass[i])||!double.IsFinite(state.leaves[i])||!double.IsFinite(state.vegetationTime[i])||state.grass[i]<0 || state.leaves[i]<0 || !double.IsFinite(state.fruits[i]) || !double.IsFinite(state.seeds[i]) || state.fruits[i]<0 || state.seeds[i]<0)throw new Exception("Invalid vegetation stock.");
+            foreach(var food in state.foods)if(!double.IsFinite(food.energy)||food.energy<0)throw new Exception("Invalid carcass.");
             var ids=new HashSet<int>();
             foreach(var c in state.creatures)
             {
-                ExperienceMemory.Validate(c);ValidateGut(c);
+                GenomeValidation.Check(c.genome);if(c.matureGenome!=null)GenomeValidation.Check(c.matureGenome);
+                ExperienceMemory.Validate(c);c.travelMemory?.Validate();ValidateFoodPlan(c);ValidateGut(c);
                 if(!MovementEnergy.Valid(c)||!ValidSignal(c))throw new Exception("Invalid movement experience or signal state");
-                if(c.genome.gutSize<=0||c.genome.digestionRate<=0||c.genome.growthRate<=0||c.growthScale<=0||c.growthScale>1)throw new Exception("Invalid physiology or development");
+                if(c.genome.gutSize<=0||c.genome.digestionRate<=0||c.genome.growthRate<=0||!float.IsFinite(c.growthScale)||c.growthScale<=0||c.growthScale>1)throw new Exception("Invalid physiology or development");
                 BodyPlan.Validate(c.genome);foreach(var w in c.genome.wings)WingGene.Validate(w,c.matureGenome!=null?c.growthScale:1);
                 if(c.genome.trophicBias<0||c.genome.trophicBias>1||c.genome.fiberDigest<0||c.genome.fiberDigest>1)throw new Exception("Invalid digestive genome");
-                if(!ids.Add(c.id) || c.genome==null || float.IsNaN(c.energy) || c.energy<-.001f ||
-                    float.IsNaN(c.position.x) || float.IsNaN(c.position.y) || c.genome.OrganCount>OrganBudget)
+                if(c.id<=0||!ids.Add(c.id) || c.genome==null || !float.IsFinite(c.energy) || c.energy<-.001f || !float.IsFinite(c.health)||!float.IsFinite(c.age)||
+                    !float.IsFinite(c.position.x) || !float.IsFinite(c.position.y)||!float.IsFinite(c.bodyHeight) || c.genome.OrganCount>OrganBudget)
                     throw new Exception("Invalid creature state.");
+                if(!float.IsFinite(c.velocity.sqrMagnitude)||!float.IsFinite(c.angularVelocity.sqrMagnitude)||!float.IsFinite(c.rotation.x)||!float.IsFinite(c.rotation.y)||!float.IsFinite(c.rotation.z)||!float.IsFinite(c.rotation.w))throw new Exception("Invalid rigid body state.");
                 if(c.generation>1 && (c.mother<=0 || c.father<=0 || c.mother==c.father)) throw new Exception("Missing two parents.");
             }
-            if(Math.Abs(EnergyError())>.1) throw new Exception("Energy accounting drift: "+EnergyError());
+            double energyError=EnergyError();if(!double.IsFinite(energyError)||Math.Abs(energyError)>.1) throw new Exception("Energy accounting drift: "+energyError);
         }
     }
 }

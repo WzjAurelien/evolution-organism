@@ -1,0 +1,36 @@
+{
+    "passed": true,
+    "noWater": true,
+    "energyConserved": true,
+    "memoryCheck": false,
+    "usedMemory": false,
+    "bodyPosition": {
+        "x": 1604.8677978515625,
+        "y": 2002.2249755859375,
+        "z": 1599.7882080078125
+    },
+    "velocity": {
+        "x": 0.017144061625003815,
+        "y": 1.9371509552001953e-7,
+        "z": 0.027466362342238426
+    },
+    "direction": {
+        "x": 0.5295153856277466,
+        "y": 0.0,
+        "z": 0.8483003377914429
+    },
+    "motion": "缓慢蠕动",
+    "rayHit": true,
+    "work": 0.07356348633766174,
+    "energy": 1.4633409976959229,
+    "duration": 399.91876220703125,
+    "distance": 13.00456714630127,
+    "remaining": 0.24966628849506378,
+    "minGround": 2002.0,
+    "routeLength": 13.38551139831543,
+    "expansions": 59,
+    "rememberedLandmarks": 0,
+    "memoryVisits": 0,
+    "energyError": 0.0,
+    "route": "地形绕行 · 2 个路点"
+}

@@ -1,0 +1,50 @@
+[
+  {
+    "case": "current-world",
+    "passed": true,
+    "initial": 128,
+    "alive": 128,
+    "births": 197,
+    "deaths": 197,
+    "mature": 185,
+    "breeding": 131,
+    "completedLives": 69,
+    "pendingMaturity": 9,
+    "maxLiveEntries": 128,
+    "observedBirths": 197,
+    "simulationSeconds": 4800.000071525574,
+    "energyErrorDelta": -4.049798008054495e-08
+  },
+  {
+    "case": "seed-20261023",
+    "passed": true,
+    "initial": 32,
+    "alive": 128,
+    "births": 165,
+    "deaths": 69,
+    "mature": 159,
+    "breeding": 82,
+    "completedLives": 37,
+    "pendingMaturity": 2,
+    "maxLiveEntries": 128,
+    "observedBirths": 165,
+    "simulationSeconds": 4800.000071525574,
+    "energyErrorDelta": -1.4988472685217857e-09
+  },
+  {
+    "case": "seed-20261024",
+    "passed": true,
+    "initial": 32,
+    "alive": 88,
+    "births": 110,
+    "deaths": 54,
+    "mature": 97,
+    "breeding": 60,
+    "completedLives": 22,
+    "pendingMaturity": 11,
+    "maxLiveEntries": 91,
+    "observedBirths": 110,
+    "simulationSeconds": 4800.000071525574,
+    "energyErrorDelta": 3.7834979593753815e-10
+  }
+]

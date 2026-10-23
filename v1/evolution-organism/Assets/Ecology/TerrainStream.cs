@@ -17,9 +17,9 @@ namespace Ecology
         Mesh coarseMesh;Vector3[] coarsePositions;bool coarseDirty;float coarseTimer;int presentationCursor;
         readonly List<Vector2Int> remove=new List<Vector2Int>();
         readonly GameObject overview;
-        sealed class Palette {public Mesh mesh;public Vector3[] positions;public Color[] original,current;public VegetationTileView vegetation;public bool decorated;}
+        sealed class Palette {public VegetationTileView vegetation;public bool decorated;}
         readonly Dictionary<Vector2Int,Palette> palettes=new Dictionary<Vector2Int,Palette>();
-        float[] capacities;int paletteSeed,paletteVersion,paletteResources;
+        readonly GrassCover grassCover;float nearVegetationAt;
         TerrainGeometry geometry;int boundResources=-1;
         readonly HashSet<Vector2Int> centerTiles=new HashSet<Vector2Int>(),previousCenters=new HashSet<Vector2Int>();
         Vector2Int lastCamera;bool lastCameraDetail,planned;
@@ -27,15 +27,17 @@ namespace Ecology
         void Bind(WorldState world)
         {
             var next=TerrainGeometry.For(world);if(geometry!=null&&geometry.seed==next.seed&&geometry.version==next.version&&boundResources==world.resourceRevision)return;
-            foreach(var obj in tiles.Values){obj.GetComponent<MeshCollider>().enabled=false;UnityEngine.Object.Destroy(obj.GetComponent<MeshFilter>().sharedMesh);UnityEngine.Object.Destroy(obj);}
+            foreach(var obj in tiles.Values){obj.GetComponent<MeshCollider>().enabled=false;Release(obj.GetComponent<MeshFilter>().sharedMesh);Release(obj);}
             tiles.Clear();palettes.Clear();active.Clear();wanted.Clear();bodyWanted.Clear();queued.Clear();pending.Clear();decorations.Clear();remove.Clear();
-            if(coarseMesh)UnityEngine.Object.Destroy(coarseMesh);coarseMesh=null;coarsePositions=null;capacities=null;geometry=next;boundResources=world.resourceRevision;planned=false;coarseDirty=true;
+            if(coarseMesh)Release(coarseMesh);coarseMesh=null;coarsePositions=null;geometry=next;boundResources=world.resourceRevision;planned=false;coarseDirty=true;
         }
 
         public int LoadedCount=>tiles.Count;
         public TerrainStream(Transform parent,Material[] mats,Action<Vector2Int,Transform> decoration)
         {
-            root=parent;materials=mats;decorate=decoration;overview=new GameObject("Coarse world / visuals only");overview.transform.SetParent(root);
+            root=parent;grassCover=new GrassCover();materials=new Material[mats.Length];
+            for(int i=0;i<mats.Length;i++)if(mats[i]){materials[i]=new Material(mats[i]){name=mats[i].name+" / local grass cover"};if(materials[i].HasProperty("_GrazingSurface")){materials[i].SetFloat("_GrazingSurface",1);materials[i].SetTexture("_EcologyGrassCoverage",grassCover.texture);}}
+            decorate=decoration;overview=new GameObject("Coarse world / visuals only");overview.transform.SetParent(root);
             overview.AddComponent<MeshFilter>();overview.AddComponent<MeshRenderer>().sharedMaterials=materials;
         }
         void Need(HashSet<Vector2Int> destination,Vector2 center,int radius)
@@ -72,7 +74,7 @@ namespace Ecology
             var obj=new GameObject($"Terrain [{key.x},{key.y}]");obj.transform.SetParent(root);
             var mesh=Surface(new Vector2(key.x*TileSize,key.y*TileSize),17,2,false);
             obj.AddComponent<MeshFilter>().sharedMesh=mesh;obj.AddComponent<MeshRenderer>().sharedMaterials=materials;obj.AddComponent<MeshCollider>().sharedMesh=mesh;
-            tiles.Add(key,obj);var palette=new Palette{mesh=mesh,positions=mesh.vertices,original=mesh.colors,current=new Color[mesh.vertexCount]};
+            tiles.Add(key,obj);var palette=new Palette();
             palettes[key]=palette;active.Add(palette);decorations.Enqueue(key);coarseDirty=true;
         }
         public void Update(WorldState world,Vector3 focus,float zoom)
@@ -113,37 +115,22 @@ namespace Ecology
             // Retire at most two stale tiles in a frame; Destroy also releases their foliage meshes.
             for(int i=0;i<2&&remove.Count>0;i++){
                 int last=remove.Count-1;var key=remove[last];remove.RemoveAt(last);if(wanted.Contains(key)||!tiles.TryGetValue(key,out var tile))continue;
-                tile.GetComponent<MeshCollider>().enabled=false;UnityEngine.Object.Destroy(tile.GetComponent<MeshFilter>().sharedMesh);UnityEngine.Object.Destroy(tile);
+                tile.GetComponent<MeshCollider>().enabled=false;Release(tile.GetComponent<MeshFilter>().sharedMesh);Release(tile);
                 active.Remove(palettes[key]);palettes.Remove(key);tiles.Remove(key);coarseDirty=true;
             }
-            PrepareCapacities(world);
+            grassCover.Refresh(world);
+            // Near-camera grass must react promptly even when many distant tiles are loaded.
+            if(lastCameraDetail&&Time.unscaledTime>=nearVegetationAt){
+                nearVegetationAt=Time.unscaledTime+.15f;
+                for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)if(palettes.TryGetValue(lastCamera+new Vector2Int(x,z),out var near))near.vegetation?.Present(world);
+            }
             for(int i=0;i<2&&active.Count>0;i++){
-                presentationCursor%=active.Count;var tile=active[presentationCursor++];PresentPalette(world,tile);tile.vegetation?.Present(world);
+                presentationCursor%=active.Count;var tile=active[presentationCursor++];tile.vegetation?.Present(world);
             }
             if(coarseDirty&&Time.realtimeSinceStartup>=coarseTimer){RebuildCoarseIndices();coarseTimer=Time.realtimeSinceStartup+.2f;}
         }
-        float Cover(WorldState world,int x,int z)
-        {
-            x=Mathf.Clamp(x,0,127);z=Mathf.Clamp(z,0,127);int index=z*128+x;
-            return capacities[index]>.001f?Mathf.Clamp01((float)world.grass[index]/capacities[index]):0;
-        }
-        void PrepareCapacities(WorldState world)
-        {
-            if(capacities!=null&&paletteSeed==world.seed&&paletteVersion==world.terrainVersion&&paletteResources==world.resourceRevision)return;paletteSeed=world.seed;paletteVersion=world.terrainVersion;paletteResources=world.resourceRevision;capacities=new float[VegetationField.Count];
-            for(int i=0;i<capacities.Length;i++)capacities[i]=ResourcePatch.At(i,world).grass;
-        }
-        void PresentPalette(WorldState world,Palette tile)
-        {
-            Color bare=new Color(.38f,.33f,.24f).linear;
-            for(int i=0;i<tile.positions.Length;i++){
-                var point=tile.positions[i];float x=(point.x+512)/8-.5f,z=(point.z+512)/8-.5f;int ix=Mathf.FloorToInt(x),iz=Mathf.FloorToInt(z);
-                float cover=Mathf.Lerp(Mathf.Lerp(Cover(world,ix,iz),Cover(world,ix+1,iz),x-ix),Mathf.Lerp(Cover(world,ix,iz+1),Cover(world,ix+1,iz+1),x-ix),z-iz);
-                float meadow=Mathf.InverseLerp(.4f,1.5f,point.y)*(1-Mathf.InverseLerp(7,13,point.y));
-                tile.current[i]=Color.Lerp(tile.original[i],Color.Lerp(bare,tile.original[i],Mathf.Sqrt(cover)),meadow*.85f);
-            }
-            tile.mesh.colors=tile.current;
-        }
-        public void PresentResources(WorldState world){PrepareCapacities(world);foreach(var tile in active)PresentPalette(world,tile);}
-        public void Dispose(){foreach(var obj in tiles.Values)if(obj)UnityEngine.Object.Destroy(obj.GetComponent<MeshFilter>().sharedMesh);if(overview)UnityEngine.Object.Destroy(overview.GetComponent<MeshFilter>().sharedMesh);}
+        public void PresentResources(WorldState world)=>grassCover.Refresh(world,true);
+        static void Release(UnityEngine.Object obj){if(!obj)return;if(Application.isPlaying)UnityEngine.Object.Destroy(obj);else UnityEngine.Object.DestroyImmediate(obj);}
+        public void Dispose(){foreach(var obj in tiles.Values)if(obj)Release(obj.GetComponent<MeshFilter>().sharedMesh);if(overview)Release(overview.GetComponent<MeshFilter>().sharedMesh);grassCover.Dispose();foreach(var material in materials)if(material){if(Application.isPlaying)Release(material);else UnityEngine.Object.DestroyImmediate(material);}}
     }
 }

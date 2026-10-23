@@ -38,9 +38,11 @@ namespace Ecology.Editor
             demo.sand=Habitat("Sand");
             demo.rock=Habitat("Stone");
             demo.water=Material("Sea",new Color(.12f,.36f,.41f),.65f);
+            demo.water.shader=Shader.Find("Ecology/Water");
             demo.trunk=Material("Bark",new Color(.31f,.23f,.18f));
             demo.foliage=Habitat("Canopy");
             demo.slime=Material("Slime skin",new Color(.4f,.85f,.65f),.34f);
+            demo.slime.shader=Shader.Find("Ecology/Organism");
             demo.foodMaterial=Material("Meat",new Color(.68f,.22f,.19f),.25f);
             demo.dark=Material("Face markings",new Color(.045f,.12f,.15f),.4f);
             demo.light=Material("Accent",new Color(.71f,.96f,.83f),.3f);
@@ -53,7 +55,7 @@ namespace Ecology.Editor
             var sun=new GameObject("Sun").AddComponent<Light>();sun.type=LightType.Directional;sun.intensity=1.3f;sun.color=new Color(1,.94f,.82f);
             sun.transform.rotation=Quaternion.Euler(48,-35,0);sun.shadows=LightShadows.Soft;
             RenderSettings.ambientMode=UnityEngine.Rendering.AmbientMode.Trilight;RenderSettings.ambientSkyColor=new Color(.55f,.68f,.76f);RenderSettings.ambientEquatorColor=new Color(.44f,.50f,.46f);RenderSettings.ambientGroundColor=new Color(.25f,.29f,.22f);
-            PlayerSettings.companyName="Zijin";PlayerSettings.productName="Evolution Organism Demo";PlayerSettings.bundleVersion="0.17.0";
+            PlayerSettings.companyName="Zijin";PlayerSettings.productName="Evolution Organism Demo";PlayerSettings.bundleVersion="0.20.0";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Standalone,"com.zijin.evolutionorganism.demo");
             // On the tested macOS 27 / Unity 6000.6 combination the Metal display
             // callback can stall for >1s while the main thread is idle. Keep the

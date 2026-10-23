@@ -112,6 +112,8 @@ namespace Ecology
         {if(q.accessible||q.stock<.00001)ExperienceMemory.Food(c,q);}
         void MonitorTravel(Creature c)
         {
+            float groundLevel=GroundHeight(c.position);bool ground=groundLevel>.25f&&!c.flightRequested&&(!externalMotion||c.bodyHeight-groundLevel-BodyPlan.BellyDepth(c.genome)<.35f);
+            if(c.travelMemory==null)c.travelMemory=new TraversalMemory();c.travelMemory.Observe(c,Navigation,ground);
             ObserveMovement(c);var steering=SteeringTarget(c);
             if(LocomotionIntent.Moving(c)){
                 var direction=(steering-c.position).normalized;float progress=Vector2.Dot(new Vector2(c.velocity.x,c.velocity.z),direction);
@@ -126,7 +128,10 @@ namespace Ecology
             if(c.travelCheckAt>0&&current>LocomotionIntent.ArrivalRadius(c.genome)*2&&LocomotionIntent.Moving(c)&&c.breedingPartner==0&&c.preyTarget==0&&c.threatTarget==0){
                 float previous=(c.travelGoal-c.travelOrigin).magnitude;
                 if(previous-current<.08f){
-                    ExperienceMemory.FailedRoute(c,c.goal);c.foodPlanUntil=0;c.plantTarget=-1;c.foodTarget=0;ReleaseMate(c);c.mateSearchUntil=0;
+                    // Failure of one remembered leg is not evidence that a remote food source is unreachable.
+                    if(c.navigation?.usingMemory==true){c.travelMemory?.Block(c.navigation.memoryFrom,c.navigation.memoryTo,c.bodyRevision);ExperienceMemory.FailedRoute(c,steering);}
+                    else ExperienceMemory.FailedRoute(c,c.goal);
+                    c.foodPlanUntil=0;c.plantTarget=-1;c.foodTarget=0;ReleaseMate(c);c.mateSearchUntil=0;
                     c.goal=ExploreRemembered(c);c.action="尝试绕行";c.decisionTimer=1.5f;
                 }
             }
@@ -134,8 +139,15 @@ namespace Ecology
         }
         Vector2 ExploreRemembered(Creature c)
         {
-            Vector2 best=c.position;float bestRisk=float.MaxValue;
-            for(int i=0;i<6;i++){var point=ExploreNear(c.position);float risk=ExperienceMemory.Risk(c,point);if(risk<bestRisk){best=point;bestRisk=risk;if(risk<=0)break;}}return best;
+            Vector2 best=c.position;float bestScore=float.NegativeInfinity;
+            float radius=Mathf.Min(6,Mathf.Max(1,DetectionRange(c)*.75f));
+            float offset=Unit()*Mathf.PI*2;
+            for(int i=0;i<8;i++){
+                float angle=offset+i*Mathf.PI*.25f;var direction=new Vector2(Mathf.Cos(angle),Mathf.Sin(angle));var point=c.position+direction*radius;
+                if(Mathf.Abs(point.x)>=470||Mathf.Abs(point.y)>=470||GroundHeight(point)<=.3f||ExperienceMemory.RouteBlocked(c,point))continue;
+                float score=-ExperienceMemory.Risk(c,point)*4-(c.travelMemory?.Familiarity(point,c.age)??0)+Vector2.Dot(c.heading,direction)*.1f;
+                if(score>bestScore){best=point;bestScore=score;}
+            }return best;
         }
     }
 }

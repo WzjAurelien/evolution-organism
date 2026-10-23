@@ -18,6 +18,7 @@ namespace Ecology
             if(s.grassPatchIndex==null){s.grassPatchIndex=new GrassPatchState[VegetationField.Count];if(s.grassPatches!=null)foreach(var p in s.grassPatches)s.grassPatchIndex[p.cell]=p;}
             return s.grassPatchIndex[cell];
         }
+        public static GrassPatchState Peek(WorldState s,int cell)=>Find(s,cell);
         public static GrassPatchState Get(WorldState s,int cell)
         {
             var patch=Find(s,cell);if(patch!=null)return patch;

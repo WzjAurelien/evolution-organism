@@ -12,7 +12,7 @@ namespace Ecology
             foreach(var w in g.wings){w.span*=scale;w.rootChord*=scale;w.membrane*=scale;}
             BodyPlan.Invalidate(g);return g;
         }
-        public static Genome InheritedGenome(Creature c)=>c.matureGenome??c.genome;
+        public static Genome InheritedGenome(Creature c)=>c.matureGenome==null||GenomeValidation.EmptyBlueprint(c.matureGenome)?c.genome:c.matureGenome;
         void AdvanceGrowth(Creature c)
         {
             if(c.matureGenome==null||c.growthScale>=1||c.age<c.nextGrowthAt)return;
@@ -34,6 +34,7 @@ namespace Ecology
             // The larger belly must not be born intersecting the terrain.
             c.bodyHeight+=Mathf.Max(0,BodyPlan.BellyDepth(developed)-oldBelly);
             c.nextFoodMemoryAt=0;c.foodPlanUntil=0;
+            if(c.growthScale>=.999f)EvolutionEvidence.Mature(state,c);
         }
     }
     public static class SeasonalClimate

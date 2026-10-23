@@ -9,7 +9,8 @@ namespace Ecology.Editor
     {
         static void Check(bool yes,string reason){if(!yes)throw new Exception(reason);}
         static object Call(Simulation s,string method,params object[] args)=>typeof(Simulation).GetMethod(method,BindingFlags.NonPublic|BindingFlags.Instance).Invoke(s,args);
-        static int Meadow(){int i=0;while(i<VegetationField.Count&&(ResourcePatch.At(i,20261013).grass<8||ResourcePatch.At(i,20261013).leaves>0||ResourcePatch.At(i,20261013).slope>.3))i++;return i;}
+        // Paid-birth checks need a locally walkable nursery, not the old 27% shoreline slope.
+        static int Meadow(){int i=0;while(i<VegetationField.Count&&(ResourcePatch.At(i,20261013).grass<8||ResourcePatch.At(i,20261013).leaves>0||ResourcePatch.At(i,20261013).slope>.08))i++;return i;}
         static Creature Animal(Simulation s,int cell)
         {
             var g=new Genome{size=.42f,metabolism=1,muscle=1,speed=1,sense=3,plantEfficiency=1,trophicBias=1,fiberDigest=.8f};var p=VegetationField.Center(cell);

@@ -15,10 +15,15 @@ namespace Ecology
             efficiency=Mathf.Clamp(.9f-.25f*Mathf.Abs(tipRatio-.45f)-.002f*Mathf.Abs(sweep),.45f,.92f),stallDegrees=14+camber*25};
         public float Mass=>Shape.Area*(.008f+membrane*1000)+span*rootChord*rootChord*.025f*stiffness;
         public Vector3 Socket(Genome g)=>BodyMorphology.Socket(g,new Appendage{along=along,height=height},1);
+        // Compare the actual stored float32 dimensions with float32-scaled bounds.
+        // Mono may otherwise compare a rounded field against an extended-precision
+        // product, rejecting an exactly legal juvenile at the lower boundary.
+        static bool BelowScaled(float value,float adultMinimum,float scale)
+            =>BitConverter.SingleToInt32Bits(value)<BitConverter.SingleToInt32Bits(adultMinimum*scale);
         public static void Validate(WingGene w,float developmentScale=1)
         {
             foreach(float v in new[]{w.along,w.height,w.span,w.rootChord,w.tipRatio,w.sweep,w.camber,w.membrane,w.stiffness,w.amplitude,w.frequency,w.incidence,w.dihedral,w.strokePlane,w.phase})if(!float.IsFinite(v))throw new ArgumentException("Nonfinite wing gene");
-            if(developmentScale<=0||developmentScale>1||w.span<.04f*developmentScale||w.span>2.4f||w.rootChord<.025f*developmentScale||w.rootChord>1.1f||w.tipRatio<.12f||w.tipRatio>1||w.membrane<.00003f*developmentScale||w.membrane>.0015f||w.stiffness<.3f||w.stiffness>2.5f||w.frequency<.4f||w.frequency>5||w.amplitude<5||w.amplitude>65||Mathf.Abs(w.along)>.8f||w.height<-.5f||w.height>1||Mathf.Abs(w.sweep)>60||Mathf.Abs(w.camber)>.12f||Mathf.Abs(w.incidence)>30||Mathf.Abs(w.dihedral)>40||w.strokePlane<0||w.strokePlane>90||Mathf.Abs(w.side)!=1)throw new ArgumentException("Wing gene outside model domain");
+            if(!float.IsFinite(developmentScale)||developmentScale<=0||developmentScale>1||BelowScaled(w.span,.04f,developmentScale)||w.span>2.4f||BelowScaled(w.rootChord,.025f,developmentScale)||w.rootChord>1.1f||w.tipRatio<.12f||w.tipRatio>1||BelowScaled(w.membrane,.00003f,developmentScale)||w.membrane>.0015f||w.stiffness<.3f||w.stiffness>2.5f||w.frequency<.4f||w.frequency>5||w.amplitude<5||w.amplitude>65||Mathf.Abs(w.along)>.8f||w.height<-.5f||w.height>1||Mathf.Abs(w.sweep)>60||Mathf.Abs(w.camber)>.12f||Mathf.Abs(w.incidence)>30||Mathf.Abs(w.dihedral)>40||w.strokePlane<0||w.strokePlane>90||Mathf.Abs(w.side)!=1)throw new ArgumentException("Wing gene outside model domain; scale="+developmentScale.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"; gene="+JsonUtility.ToJson(w));
         }
     }
     [Serializable] public class WingJointState

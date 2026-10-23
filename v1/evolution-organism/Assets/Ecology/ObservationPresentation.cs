@@ -38,6 +38,9 @@ namespace Ecology
     {
         const float ViewLeft=.18f,ViewRight=.76f;
         Texture2D mapTexture;int mapSeed,mapTerrainVersion=-1;
+        [NonSerialized] Color[] mapTerrainColors,mapColors;
+        [NonSerialized] float[] mapGrass;
+        bool mapResources,mapResourceShown;float mapRefresh;Simulation mapWorld;
         class Income {public double time,food,cost;public float intake,expense;public bool measured;}
         readonly Dictionary<int,Income> income=new Dictionary<int,Income>();
         void ObserveIncome()
@@ -49,12 +52,14 @@ namespace Ecology
                 double dt=state.time-sample.time;if(dt<5)continue;
                 sample.intake=(float)((food-sample.food)/dt);sample.expense=(float)((c.energySpent-sample.cost)/dt);sample.time=state.time;sample.food=food;sample.cost=c.energySpent;sample.measured=true;
             }
-            var remove=new List<int>();foreach(var id in income.Keys)if(simulation.Find(id)==null)remove.Add(id);foreach(var id in remove)income.Remove(id);
+            incomeRetired.Clear();foreach(var id in income.Keys)if(simulation.Find(id)==null)incomeRetired.Add(id);foreach(var id in incomeRetired)income.Remove(id);
         }
         string IncomeText(Creature c)=>income.TryGetValue(c.id,out var sample)&&sample.measured?$"收入 {sample.intake:F3} / 支出 {sample.expense:F3} 每秒":"观察中 · 需要 5 秒样本";
         string BalanceText(Creature c)=>income.TryGetValue(c.id,out var sample)&&sample.measured?(sample.intake>=sample.expense?"近期食物覆盖了生存消耗":"近期收入不足，正在消耗储备"):"";
 
         int morphologyCursor;
+        bool showDeaths;
+        readonly List<int> incomeRetired=new List<int>();
         bool showSense,showIntent=true,confirmReset;
         static readonly Color Mint=new Color(.38f,.86f,.67f),Amber=new Color(1,.73f,.35f),Ink=new Color(.025f,.045f,.055f);
         static string TargetLabel(int id)=>id>0?"#"+id:"无";
@@ -62,14 +67,17 @@ namespace Ecology
         public static Vector2 MapWorld(Vector2 point,Rect rect)=>new Vector2((point.x-rect.x)/rect.width*1024-512,512-(point.y-rect.y)/rect.height*1024);
         void BuildObservationMap()
         {
-            if(mapTexture&&mapSeed==simulation.state.seed&&mapTerrainVersion==simulation.state.terrainVersion)return;
+            bool buffersValid=mapTerrainColors!=null&&mapTerrainColors.Length==VegetationField.Count&&mapColors!=null&&mapColors.Length==VegetationField.Count&&mapGrass!=null&&mapGrass.Length==VegetationField.Count;
+            bool same=buffersValid&&mapTexture&&mapSeed==simulation.state.seed&&mapTerrainVersion==simulation.state.terrainVersion;
+            if(same&&mapResourceShown==mapResources&&mapWorld==simulation&&(!mapResources||Time.unscaledTime<mapRefresh))return;
             if(!mapTexture)mapTexture=new Texture2D(128,128,TextureFormat.RGB24,false){name="Island observation map",filterMode=FilterMode.Bilinear};
-            var colors=new Color[128*128];
-            for(int z=0;z<128;z++)for(int x=0;x<128;x++){
+            if(!buffersValid){mapTerrainColors=new Color[128*128];mapColors=new Color[128*128];mapGrass=new float[VegetationField.Count];}
+            if(!same)for(int z=0;z<128;z++)for(int x=0;x<128;x++){
                 float h=simulation.GroundHeight(new Vector2((x+.5f)*8-512,(z+.5f)*8-512));
-                colors[z*128+x]=h<.3f?new Color(.10f,.26f,.32f):h<1?new Color(.57f,.55f,.36f):Color.Lerp(new Color(.23f,.40f,.29f),new Color(.66f,.68f,.58f),Mathf.InverseLerp(1,19,h));
+                mapTerrainColors[z*128+x]=h<.3f?new Color(.10f,.26f,.32f):h<1?new Color(.57f,.55f,.36f):Color.Lerp(new Color(.23f,.40f,.29f),new Color(.66f,.68f,.58f),Mathf.InverseLerp(1,19,h));
             }
-            mapTexture.SetPixels(colors);mapTexture.Apply();mapSeed=simulation.state.seed;mapTerrainVersion=simulation.state.terrainVersion;
+            if(mapResources){ResourceOverview.Grass(simulation.state,mapGrass);for(int i=0;i<mapColors.Length;i++)mapColors[i]=mapGrass[i]<=.001f?mapTerrainColors[i]*.45f:Color.Lerp(new Color(.25f,.13f,.09f),new Color(.56f,.83f,.24f),Mathf.Clamp01(Mathf.Log(1+mapGrass[i])/Mathf.Log(21)));}
+            mapTexture.SetPixels(mapResources?mapColors:mapTerrainColors);mapTexture.Apply();mapSeed=simulation.state.seed;mapTerrainVersion=simulation.state.terrainVersion;mapResourceShown=mapResources;mapWorld=simulation;mapRefresh=Time.unscaledTime+2;
         }
         void DrawVitalMeter(string caption,float value,float maximum,Color color)
         {
@@ -87,10 +95,10 @@ namespace Ecology
         {
             BuildObservationMap();GUI.DrawTexture(rect,mapTexture);var s=simulation.state;
             foreach(var c in s.creatures){var p=MapPosition(c.position,rect);Color color=c.id==selectedId?Amber:c.threatTarget>0?new Color(1,.4f,.36f):c.preyTarget>0?new Color(.9f,.52f,.3f):Mint;
-                float size=c.id==selectedId?6:3;Panel(new Rect(p.x-size/2,p.y-size/2,size,size),color);}
+                float size=c.id==selectedId?6:3;Panel(new Rect(p.x-size/2-1,p.y-size/2-1,size+2,size+2),Ink);Panel(new Rect(p.x-size/2,p.y-size/2,size,size),color);}
             Vector2 focus=MapPosition(new Vector2(observer.focus.x,observer.focus.z),rect);
             Line(focus-Vector2.right*6,focus+Vector2.right*6,Color.white);Line(focus-Vector2.up*6,focus+Vector2.up*6,Color.white);
-            if(Event.current.type==EventType.MouseDown&&Event.current.button==0&&rect.Contains(Event.current.mousePosition)){
+            if(GUI.enabled&&Event.current.type==EventType.MouseDown&&Event.current.button==0&&rect.Contains(Event.current.mousePosition)){
                 Vector2 point=MapWorld(Event.current.mousePosition,rect);follow=false;observer.following=false;observer.focus=new Vector3(point.x,0,point.y);zoom=Mathf.Clamp(zoom,12,60);observer.zoom=zoom;Event.current.Use();
             }
         }
@@ -156,24 +164,32 @@ namespace Ecology
             Text(x,ref y,w,state.creatures.Count>=simulation.PopulationLimit?"计算容量已满 · 新出生暂缓":"局部资源有限 · 个体持续竞争",muted,40);
             if(Button(x,ref y,w,paused?"继续演化":"暂停 · 观察"))paused=!paused;
             for(int i=0;i<4;i++){float speed=i==0?1:i==1?4:i==2?16:64;if(GUI.Button(new Rect(x+i*w/4,y,w/4-4,32),(simulationSpeed==speed?"● ":"")+(i==3?"最快":speed+"×"),button))simulationSpeed=speed;}y+=46;
-            GUI.SetNextControlName("id-search");idQuery=GUI.TextField(new Rect(x,y,w*.62f,32),idQuery,12,input);
+            // Handle submission before TextField consumes Return as a text-edit event.
+            if(GUI.enabled&&Event.current.type==EventType.KeyDown&&(Event.current.keyCode==KeyCode.Return||Event.current.keyCode==KeyCode.KeypadEnter)&&GUI.GetNameOfFocusedControl()=="id-search"){SearchAndLock(idQuery);Event.current.Use();}
+            GUI.SetNextControlName("id-search");idQuery=GUI.TextField(new Rect(x,y,w*.62f,32),idQuery,12,input);searchHasFocus=GUI.GetNameOfFocusedControl()=="id-search";
             if(idQuery.Length==0)GUI.Label(new Rect(x+8,y+4,w*.6f,25),"输入编号",muted);
             if(GUI.Button(new Rect(x+w*.65f,y,w*.35f,32),"定位",button))SearchAndLock(idQuery);
-            if(Event.current.type==EventType.KeyDown&&Event.current.keyCode==KeyCode.Return&&GUI.GetNameOfFocusedControl()=="id-search"){SearchAndLock(idQuery);Event.current.Use();}y+=40;
+            y+=40;
             if(Button(x,ref y,w,follow?"解除跟随 · 留在附近":"跟随选中生物")){if(follow)ReleaseFollow();else SearchAndLock(selectedId.ToString());}
             if(Button(x,ref y,w,"逐个比较形态"))CompareMorphology();
             if(Button(x,ref y,w,"世界全景"))WorldOverview();
-            y+=8;Text(x,ref y,w,"岛屿地图  /  点击移动镜头",accent,29);
-            float mapSize=Mathf.Min(w,185);DrawMinimap(new Rect(x,y,w,mapSize));y+=mapSize+5;
+            y+=8;if(GUI.Button(new Rect(x,y,w,28),mapResources?"草储量热图 · 切回地形":"岛屿地图 · 查看草储量",button))mapResources=!mapResources;y+=29;
+            float mapSize=Mathf.Min(w,185);DrawMinimap(new Rect(x+(w-mapSize)/2,y,mapSize,mapSize));y+=mapSize+5;
             Text(x,ref y,w,"绿：生物   橙：选中   十字：镜头",muted,25);
-            Text(x,ref y,w,"最近出生",accent,27);
+            if(GUI.Button(new Rect(x,y,w*.48f,28),(showDeaths?"":"● ")+"最近出生",button))showDeaths=false;
+            if(GUI.Button(new Rect(x+w*.52f,y,w*.48f,28),(showDeaths?"● ":"")+"近期死亡",button))showDeaths=true;y+=34;
             float historyHeight=Mathf.Max(50,height-y-166);
-            agentScroll=GUI.BeginScrollView(new Rect(x,y,w,historyHeight),agentScroll,new Rect(0,0,w-20,Mathf.Max(historyHeight,state.recentBirths.Count*29)));
-            for(int i=0;i<state.recentBirths.Count;i++){var b=state.recentBirths[state.recentBirths.Count-1-i];if(GUI.Button(new Rect(0,i*29,w-24,28),$"#{b.id} · {b.change}",small))SearchAndLock(b.id.ToString());}GUI.EndScrollView();y+=historyHeight+10;
+            int eventCount=showDeaths?state.recentDeaths?.Count??0:state.recentBirths.Count;
+            agentScroll=GUI.BeginScrollView(new Rect(x,y,w,historyHeight),agentScroll,new Rect(0,0,w-20,Mathf.Max(historyHeight,eventCount*29)));
+            for(int i=0;i<eventCount;i++){
+                if(showDeaths){var d=state.recentDeaths[eventCount-1-i];if(GUI.Button(new Rect(0,i*29,w-24,28),$"#{d.id} · {d.cause}",small))SearchAndLock(d.id.ToString());}
+                else{var b=state.recentBirths[eventCount-1-i];if(GUI.Button(new Rect(0,i*29,w-24,28),$"#{b.id} · {b.change}",small))SearchAndLock(b.id.ToString());}
+            }GUI.EndScrollView();y+=historyHeight+10;
             if(GUI.Button(new Rect(x,y,w*.48f,32),"保存世界",button))Save();if(GUI.Button(new Rect(x+w*.52f,y,w*.48f,32),"读取存档",button))Load();y+=39;
-            if(Button(x,ref y,w,confirmReset?"再次点击：重建世界":"重建初始世界")){if(confirmReset){ResetWorld();confirmReset=false;}else confirmReset=true;}
+            bool couldReset=GUI.enabled;GUI.enabled=couldReset&&!SavePending;if(Button(x,ref y,w,"创建独立新世界"))confirmReset=true;GUI.enabled=couldReset;
             Text(x,ref y,w,status,muted,48);
-            GUI.Label(new Rect(left+20,19,rightX-left-310,28),"中键平移   /   右键环绕   /   滚轮缩放",muted);
+            GUI.Label(new Rect(left+20,19,rightX-left-395,28),"中键平移 / 右键环绕 / 滚轮缩放",muted);
+            if(GUI.Button(new Rect(rightX-344,16,70,32),"帮助 H",button))helpOpen=true;
             GUI.Label(new Rect(rightX-263,19,110,25),$"平移 {observer.panSensitivity:F1}×",muted);
             float sensitivity=GUI.HorizontalSlider(new Rect(rightX-151,26,130,20),observer.panSensitivity,.15f,4);
             if(Mathf.Abs(sensitivity-observer.panSensitivity)>.005f){observer.panSensitivity=sensitivity;PlayerPrefs.SetFloat("ecology.panSensitivity.v2",sensitivity);}

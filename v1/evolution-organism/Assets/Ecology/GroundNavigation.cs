@@ -9,7 +9,8 @@ namespace Ecology
         public Vector2 deferredGoal;public float deferredUntil;
         public int count,cursor,revision;public Vector2 goal,start;public float length,ascent,retryAt,nextProbeAt;public bool complete;
         public RouteStatus status;
-        public string Description=>status==RouteStatus.Following?$"地形绕行 · {Mathf.Max(0,count-cursor)} 个路点":status==RouteStatus.Waiting||status==RouteStatus.Planning?"规划局部路线":status==RouteStatus.Unreachable?"当前地形不可达":status==RouteStatus.SearchLimit?"局部规划范围受限":status==RouteStatus.Arrived?"已到达":"直达 / 无需移动";
+        public bool usingMemory;public float rememberedLength;public int rememberedHops,memoryFrom=-1,memoryTo=-1;
+        public string Description=>status==RouteStatus.Following?(usingMemory?$"沿已走路线 · {rememberedHops} 段记忆":$"地形绕行 · {Mathf.Max(0,count-cursor)} 个路点"):status==RouteStatus.Waiting||status==RouteStatus.Planning?"规划局部路线":status==RouteStatus.Unreachable?"当前地形不可达":status==RouteStatus.SearchLimit?"局部规划范围受限":status==RouteStatus.Arrived?"已到达":"直达 / 无需移动";
         public float Remaining(Vector2 position){float sum=0;for(int i=cursor;i<count;i++){sum+=(points[i]-position).magnitude;position=points[i];}return sum;}
         public bool Matches(Creature c)=>revision==c.bodyRevision&&(goal-c.goal).sqrMagnitude<.04f;
     }
@@ -32,7 +33,7 @@ namespace Ecology
         }
     }
     // One shared bounded A* workspace per world. Terrain knowledge stays inside the animal's current sense horizon.
-    public sealed class GroundNavigator
+    public sealed partial class GroundNavigator
     {
         public const int Side=51,Nodes=Side*Side,NodeBudgetPerStep=96,MaxExpansions=2048;
         readonly Func<Vector2,float> height;readonly float water;readonly bool worldBounds;
@@ -73,9 +74,10 @@ namespace Ecology
         {
             actor=c;route=c.navigation;mobility=GroundMobility.For(c);radius=Mathf.Clamp(c.genome.sense*c.genome.caution,2,24);route.start=c.position;
             origin=new Vector2(Mathf.Round(c.position.x)-25,Mathf.Round(c.position.y)-25);startNode=Node(c.position);endpoint=c.goal;
+            route.usingMemory=RememberedWaypoint(c,mobility,radius,out endpoint,out route.rememberedLength,out route.rememberedHops,out route.memoryFrom,out route.memoryTo);
             partial=(endpoint-c.position).magnitude>radius-1;if(partial)endpoint=c.position+(endpoint-c.position).normalized*Mathf.Max(1,radius-1);
             touchedHorizon=false;endNode=Node(endpoint);bestNode=startNode;heapCount=expanded=0;epoch++;if(epoch==int.MaxValue){Array.Clear(stamp,0,stamp.Length);Array.Clear(closed,0,closed.Length);epoch=1;}
-            costs[startNode]=0;scores[startNode]=(c.goal-c.position).magnitude;parents[startNode]=-1;stamp[startNode]=epoch;Push(startNode);route.status=RouteStatus.Planning;searches++;
+            costs[startNode]=0;scores[startNode]=(endpoint-c.position).magnitude;parents[startNode]=-1;stamp[startNode]=epoch;Push(startNode);route.status=RouteStatus.Planning;searches++;
         }
         void Finish(int node,bool reached,bool limit)
         {
@@ -88,12 +90,13 @@ namespace Ecology
                     var p=Point(chain[best]);if(route.count>=route.points.Length-1){reached=false;limit=true;break;}
                     route.points[route.count++]=p;Segment(previous,p,mobility,out float rise);route.length+=(p-previous).magnitude;route.ascent+=rise;previous=p;at=best-1;
                 }
-                if(reached&&!partial&&Segment(previous,actor.goal,mobility,out float finalRise)){
-                    route.points[route.count++]=actor.goal;route.length+=(actor.goal-previous).magnitude;route.ascent+=finalRise;route.complete=true;
+                if(reached&&!partial&&Segment(previous,endpoint,mobility,out float finalRise)){
+                    route.points[route.count++]=endpoint;route.length+=(endpoint-previous).magnitude;route.ascent+=finalRise;route.complete=!route.usingMemory;
                 }else route.complete=false;
                 if(reached&&route.count>0){route.status=RouteStatus.Following;completed++;}
                 else{route.status=RouteStatus.SearchLimit;route.retryAt=actor.age+3;}
             }else{
+                if(!limit&&route.usingMemory){actor.travelMemory.Block(route.memoryFrom,route.memoryTo,actor.bodyRevision);limit=true;}
                 route.status=limit?RouteStatus.SearchLimit:RouteStatus.Unreachable;route.retryAt=actor.age+(limit?3:30);failed++;
                 if(limit){route.deferredGoal=actor.goal;route.deferredUntil=actor.age+5;actor.foodPlanUntil=0;actor.decisionTimer=0;}
                 if(!limit){ExperienceMemory.FailedRoute(actor,actor.goal);actor.foodPlanUntil=0;actor.decisionTimer=0;}
@@ -105,7 +108,7 @@ namespace Ecology
             while(actor!=null&&budget-->0){
                 if(heapCount==0||expanded>=MaxExpansions){if(partial&&bestNode!=startNode)Finish(bestNode,true,false);else Finish(-1,false,heapCount>0||touchedHorizon);break;}
                 int current=Pop();closed[current]=epoch;expanded++;totalExpansions++;lastStepExpansions++;
-                var p=Point(current);if((p-actor.goal).sqrMagnitude<(Point(bestNode)-actor.goal).sqrMagnitude)bestNode=current;
+                var p=Point(current);if((p-endpoint).sqrMagnitude<(Point(bestNode)-endpoint).sqrMagnitude)bestNode=current;
                 if(current==endNode&&Segment(p,endpoint,mobility,out _)){Finish(current,true,false);break;}
                 int x=current%Side,z=current/Side;
                 for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++){
@@ -113,13 +116,13 @@ namespace Ecology
                     if((q-actor.position).sqrMagnitude>radius*radius){touchedHorizon=true;continue;}if(!Segment(p,q,mobility,out float rise))continue;
                     if(dx!=0&&dz!=0&&(!Segment(p,p+new Vector2(dx,0),mobility,out _)||!Segment(p,p+new Vector2(0,dz),mobility,out _)))continue;
                     float g=costs[current]+(q-p).magnitude+rise*3+ExperienceMemory.Risk(actor,q)*.5f;
-                    if(stamp[next]==epoch&&g>=costs[next])continue;bool fresh=stamp[next]!=epoch;stamp[next]=epoch;parents[next]=current;costs[next]=g;scores[next]=g+(q-actor.goal).magnitude;if(fresh)Push(next);else Improve(next);
+                    if(stamp[next]==epoch&&g>=costs[next])continue;bool fresh=stamp[next]!=epoch;stamp[next]=epoch;parents[next]=current;costs[next]=g;scores[next]=g+(q-endpoint).magnitude;if(fresh)Push(next);else Improve(next);
                 }
             }
         }
         public void Update(System.Collections.Generic.List<Creature> creatures)
         {
-            lastStepExpansions=0;directBudget=24;
+            lastStepExpansions=lastTravelVisits=0;directBudget=24;
             if(actor!=null&&(!creatures.Contains(actor)||!route.Matches(actor)||actor.flightRequested||actor.breedingPartner!=0||route.status==RouteStatus.Arrived)){if(route.status==RouteStatus.Planning)route.status=RouteStatus.Waiting;actor=null;route=null;heapCount=0;}
             for(int visit=0;visit<creatures.Count;visit++){
                 var c=creatures[(scanCursor+visit)%creatures.Count];if(c.flightRequested||c.breedingPartner!=0)continue;
@@ -137,6 +140,7 @@ namespace Ecology
                 if(r.status==RouteStatus.Planning)continue;
                 if(directBudget<=0)continue;directBudget--;
                 if((c.goal-c.position).sqrMagnitude<=Mathf.Pow(Mathf.Clamp(c.genome.sense*c.genome.caution,2,24),2)&&Segment(c.position,c.goal,GroundMobility.For(c),out float ascent)){
+                    r.usingMemory=false;
                     r.points[0]=c.goal;r.count=1;r.cursor=0;r.start=c.position;r.length=(c.goal-c.position).magnitude;r.ascent=ascent;r.complete=true;r.status=RouteStatus.Following;continue;
                 }
                 r.status=RouteStatus.Waiting;if(actor==null)Start(c);

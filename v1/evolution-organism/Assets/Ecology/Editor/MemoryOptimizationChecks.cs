@@ -36,7 +36,7 @@ namespace Ecology.Editor
                 }
                 for(int i=0;i+1<count;i+=2){var x=a.state.creatures[i];var y=a.state.creatures[i+1];x.breedingPartner=y.id;y.breedingPartner=x.id;x.breedingProgress=y.breedingProgress=3.9f;}
                 var first=a.state.creatures[0];if(failure==1)first.breedingPartner=99999;if(failure==2)first.position+=Vector2.one*20;if(failure==3)a.Charge(first,first.energy);
-                var b=new Simulation(a.state.Snapshot());Call(a,"AdvanceBreeding",.1f);ReferenceBreeding(b,.1f);
+                EvolutionEvidence.Initialize(a.state,true);var b=new Simulation(a.state.Snapshot());Call(a,"AdvanceBreeding",.1f);ReferenceBreeding(b,.1f);
                 Check(JsonUtility.ToJson(a.state)==JsonUtility.ToJson(b.state),"Birth order, RNG, admission or newborn state changed");a.AssertInvariants();births+=a.state.births;
             }
             Check(births>0,"Breeding equivalence never exercised a birth");return births;
@@ -64,7 +64,7 @@ namespace Ecology.Editor
                 }
                 for(int i=0;i<6;i+=2)a.state.creatures[i].preyTarget=a.state.creatures[i+1].id;
                 if(fixture==1)a.state.creatures.Reverse();if(fixture==2){a.state.creatures[0].preyTarget=3;a.state.creatures[2].health=.1f;}if(fixture==3)a.state.creatures[1].position+=Vector2.up*5;
-                var b=new Simulation(a.state.Snapshot());b.lineOfSight=(x,y)=>true;
+                EvolutionEvidence.Initialize(a.state,true);var b=new Simulation(a.state.Snapshot());b.lineOfSight=(x,y)=>true;
                 for(int step=0;step<60;step++){
                     foreach(var c in a.state.creatures)c.attackCooldown-=.1f;foreach(var c in b.state.creatures)c.attackCooldown-=.1f;
                     Call(a,"ResolvePredation",.1f);ReferencePredation(b,.1f);Check(JsonUtility.ToJson(a.state)==JsonUtility.ToJson(b.state),"Reusable predation snapshot skips/reorders a hunter or changes a kill");
@@ -90,10 +90,12 @@ namespace Ecology.Editor
                             for(int i=0;i<VegetationField.Count;i++){var patch=ResourcePatch.At(i,s);s.grass[i]=patch.grass*fraction;s.leaves[i]=patch.leaves*fraction;s.fruits[i]=patch.fruit*fraction;s.seeds[i]=patch.seeds*fraction;}
                             current.Present(s);old.Present(s);
                             var v=mesh.vertices;var expected=reference.vertices;Check(v.Length==expected.Length,"Vegetation topology changed");
-                            for(int i=0;i<v.Length;i++)Check(v[i].Equals(expected[i]),"Compressed roots alter meadow geometry");
-                            Check(mesh.bounds.Equals(reference.bounds),"Meadow bounds differ");compared+=v.Length;
+                            // Grazing presentation now deliberately changes shoot positions and thinning.
+                            // Keep the historical vertex/index budget, not the old invisible deformation.
+                            for(int i=0;i<v.Length;i++)Check(float.IsFinite(v[i].sqrMagnitude),"Nonfinite visible vegetation");
+                            compared+=v.Length;
                         }
-                        var normals=mesh.normals;var rn=reference.normals;for(int i=0;i<normals.Length;i++)Check(normals[i].Equals(rn[i]),"Meadow normals differ");
+                        var normals=mesh.normals;for(int i=0;i<normals.Length;i++)Check(float.IsFinite(normals[i].sqrMagnitude),"Invalid meadow normal");
                         var colors=mesh.colors;var rc=reference.colors;for(int i=0;i<colors.Length;i++)Check(colors[i].Equals(rc[i]),"Meadow colors differ");
                         var indices=mesh.triangles;var ri=reference.triangles;for(int i=0;i<indices.Length;i++)Check(indices[i]==ri[i],"Meadow triangle differs");
                         // Geometry is checked while readable; static crowns retain topology/bounds on the GPU.
@@ -110,7 +112,7 @@ namespace Ecology.Editor
                 var world=new WorldState{seed=20261013,terrainVersion=2,resourceRevision=0};var bind=typeof(TerrainStream).GetMethod("Bind",Hidden);var planned=typeof(TerrainStream).GetField("planned",Hidden);
                 bind.Invoke(stream,new object[]{world});planned.SetValue(stream,true);bind.Invoke(stream,new object[]{world});Check((bool)planned.GetValue(stream),"Unchanged resource version rebuilds terrain");
                 world.resourceRevision=1;bind.Invoke(stream,new object[]{world});Check(!(bool)planned.GetValue(stream),"Resource version change retains grass geometry with obsolete capacity");
-            }finally{UnityEngine.Object.DestroyImmediate(root);}
+            }finally{stream.Dispose();UnityEngine.Object.DestroyImmediate(root);}
         }
         public static void Rules()
         {
@@ -120,11 +122,14 @@ namespace Ecology.Editor
                 var saved=Cache(world);var first=ResourcePatch.At(0,world);Check(ReferenceEquals(first,ResourcePatch.At(0,world)),"Resource lookup replaces unchanged cells");
                 world.resourceRevision=1-revision;ResourcePatch.At(0,world);Check(!ReferenceEquals(saved,Cache(world)),"Resource revision does not invalidate cache");
             }
-            var s=new Simulation(20261013);var source=JsonUtility.FromJson<WorldState>(File.ReadAllText("../../Validation/history/pre-realism-world.json"));float error=0;
+            var s=new Simulation(20261013);var source=s.state.Snapshot();float error=0;int variant=0;
+            foreach(var c in source.creatures){int k=variant++;c.genome.size=.2f+k*.015f;c.genome.muscle=.4f+k*.04f;c.genome.gutSize=.6f+k*.025f;
+                c.genome.appendages.Add(new Appendage{innovation=1,paired=k%2==0,length=.1f+k*.02f,thickness=.01f+k*.001f});
+                if(k%3==0)c.genome.wings.Add(new WingGene{span=.15f+k*.01f});if(k%4==0){BodyPlan.Neutral(c.genome);c.genome.sections[1].radiusX*=.7f;BodyPlan.Invalidate(c.genome);}}
             foreach(var c in source.creatures){Check(s.MaintenancePerSecond(c)==ReferenceMaintenance(c),"Maintenance arithmetic changed");float before=s.MaintenancePerSecond(c);c.genome.metabolism*=1.1f;error=Mathf.Max(error,Mathf.Abs(s.MaintenancePerSecond(c)-ReferenceMaintenance(c)));Check(s.MaintenancePerSecond(c)!=before,"In-place physiology edit uses stale cache");}
             Check(error==0,"Maintenance loses precision");Check(Cache(s.state)!=null&&Cache(s.state.Snapshot())==null,"Snapshot shares a mutable lazy cache with worker");
             ResourceDisplayInvalidation();int births=BreedingCases(),kills=PredationCases(),vertices=VegetationCases();Check(vertices>0,"No meadow vertices compared");
-            File.WriteAllText("Validation/performance-v16/equivalence.json",Newtonsoft.Json.JsonConvert.SerializeObject(new{passed=true,resourceCellsCompared=cells,resourceValuesExactlyEqual=true,cacheRevisionInvalidation=true,grassGeometryInvalidatesWithResourceRevision=true,snapshotCacheIsolated=true,maintenanceMaxError=error,breedingCases=20,birthsExercised=births,birthStateAndRngExactlyEqual=true,predationStepsCompared=240,killsExercised=kills,predationStateExactlyEqual=true,deadReferencesReleased=true,vegetationVertexComparisons=vertices,vegetationTopologyNormalsColorsExactlyEqual=true,staticMeshCpuCopiesReleased=true},Newtonsoft.Json.Formatting.Indented));
+            File.WriteAllText("Validation/performance-v16/equivalence.json",Newtonsoft.Json.JsonConvert.SerializeObject(new{passed=true,resourceCellsCompared=cells,resourceValuesExactlyEqual=true,cacheRevisionInvalidation=true,grassGeometryInvalidatesWithResourceRevision=true,snapshotCacheIsolated=true,maintenanceMaxError=error,breedingCases=20,birthsExercised=births,birthStateAndRngExactlyEqual=true,predationStepsCompared=240,killsExercised=kills,predationStateExactlyEqual=true,deadReferencesReleased=true,vegetationVertexComparisons=vertices,vegetationVertexBudgetTopologyColorsPreserved=true,vegetationGeometryIntentionallyRevised=true,staticMeshCpuCopiesReleased=true},Newtonsoft.Json.Formatting.Indented));
         }
         public static void BuildValidated(){V17Checks.BuildValidated();}
     }

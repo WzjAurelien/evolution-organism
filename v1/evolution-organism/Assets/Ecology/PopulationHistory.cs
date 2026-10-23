@@ -7,6 +7,7 @@ namespace Ecology
     {
         public double time;public int alive,births,deaths,juveniles,ready,capacityLimited,paired,searching,signaling,investigating,energyLimited,recovering,limbed,winged;
         public float meanEnergy,meanSpeed;
+        public bool phenotypeRecorded;public float meanSize,meanMass,meanLimbs;public int descendantAdults,descendantBreeders;
         public PopulationSample Copy()=>(PopulationSample)MemberwiseClone();
     }
     public partial class Simulation
@@ -14,7 +15,7 @@ namespace Ecology
         public const int PopulationHistoryCapacity=128;
         public PopulationSample PopulationNow()
         {
-            var p=new PopulationSample{time=state.time,alive=state.creatures.Count,births=state.births,deaths=state.deaths};
+            var p=new PopulationSample{time=state.time,alive=state.creatures.Count,births=state.births,deaths=state.deaths,phenotypeRecorded=true};
             foreach(var c in state.creatures){
                 var status=ReproductionState(c,true);if(status==ReproductionStatus.Ready){p.ready++;if(state.creatures.Count>=PopulationLimit)p.capacityLimited++;}
                 if(status==ReproductionStatus.Energy||status==ReproductionStatus.Food)p.energyLimited++;
@@ -25,8 +26,10 @@ namespace Ecology
                 if(c.callUntil>state.time)p.signaling++;if(c.action=="循声探查")p.investigating++;
                 if(c.genome.LimbCount>0)p.limbed++;if(c.genome.WingCount>0)p.winged++;
                 p.meanEnergy+=c.energy/Mathf.Max(.001f,Capacity(c));p.meanSpeed+=c.actualSpeed;
+                var genes=InheritedGenome(c);p.meanSize+=genes.size;p.meanMass+=c.totalMass;p.meanLimbs+=genes.LimbCount;
+                if(c.mother>0){if(c.matureGenome==null||c.growthScale>=.999f)p.descendantAdults++;if(c.children>0)p.descendantBreeders++;}
             }
-            if(p.alive>0){p.meanEnergy/=p.alive;p.meanSpeed/=p.alive;}return p;
+            if(p.alive>0){p.meanEnergy/=p.alive;p.meanSpeed/=p.alive;p.meanSize/=p.alive;p.meanMass/=p.alive;p.meanLimbs/=p.alive;}return p;
         }
         void RecordPopulation()
         {
@@ -39,6 +42,7 @@ namespace Ecology
     {
         static readonly int[] PopulationCapacities={72,128,192,256};
         bool showEcologyReport;Vector2 ecologyReportScroll;Simulation reportWorld;PopulationSample reportNow;float reportRefresh;
+        TraitCohort[] reportCohorts;
         Texture2D populationChart;Color32[] populationChartPixels;Simulation chartWorld;int chartSamples;double chartLastTime;
         void ReportRow(string name,string value)
         {GUILayout.BeginHorizontal();GUILayout.Label(name,muted,GUILayout.Width(160));GUILayout.Label(value,label);GUILayout.EndHorizontal();}
@@ -67,7 +71,7 @@ namespace Ecology
         public void OpenEcologyReport(){showEcologyReport=true;}
         void DrawEcologyReport()
         {
-            if(reportWorld!=simulation||reportNow==null||Time.unscaledTime>=reportRefresh){reportWorld=simulation;reportNow=simulation.PopulationNow();reportRefresh=Time.unscaledTime+1;}
+            if(reportWorld!=simulation||reportNow==null||Time.unscaledTime>=reportRefresh){reportWorld=simulation;reportNow=simulation.PopulationNow();reportCohorts=EvolutionEvidence.Cohorts(simulation.state);reportRefresh=Time.unscaledTime+1;}
             var p=reportNow;var s=simulation.state;
             GUILayout.Label("生态报告",title);GUILayout.Label(p.alive==0?"种群已灭绝 · 记录保留":"生存、发育与繁殖",accent);GUILayout.Space(12);
             ecologyReportScroll=GUILayout.BeginScrollView(ecologyReportScroll);
@@ -80,6 +84,8 @@ namespace Ecology
             ReportRow("配对中 / 寻伴",$"{p.paired} / {p.searching}");ReportRow("能量或新食物不足",p.energyLimited.ToString());ReportRow("繁殖恢复中",p.recovering.ToString());
             ReportRow("发声 / 循声探查",$"{p.signaling} / {p.investigating}");
             ReportRow("平均能量储备",p.meanEnergy.ToString("P0"));ReportRow("平均移动速度",$"{p.meanSpeed:F3} m/s");ReportRow("有肢 / 有翼个体",$"{p.limbed} / {p.winged}");
+            ReportRow("成年基因平均体型",$"{p.meanSize:F3} m");ReportRow("平均足数 / 质量",$"{p.meanLimbs:F2} / {p.meanMass:F3} kg");ReportRow("存活子代已成熟",p.descendantAdults.ToString());ReportRow("存活子代已繁殖",p.descendantBreeders.ToString());
+            DrawEvolutionCohorts();
             GUILayout.Space(12);GUILayout.Label("种群记录",accent);
             var history=s.populationHistory;
             Rect chart=GUILayoutUtility.GetRect(10,110);Panel(chart,new Color(.04f,.09f,.10f));
@@ -97,6 +103,19 @@ namespace Ecology
             if(deaths!=null)for(int i=deaths.Count-1;i>=Mathf.Max(0,deaths.Count-8);i--){var d=deaths[i];GUILayout.Label($"#{d.id} · {d.cause} · 后代 {d.children}",small);if(d.capacity>0)GUILayout.Label($"{(d.adultReached?"成体":"幼体")} · 足 {d.limbs} / 翼 {d.wings} · 结束时储能 {d.energy/d.capacity:P0}",muted);}
             GUILayout.Space(10);GUILayout.Label("数量增长或器官变多，不等于适应性更好。观察后代能否长大并继续繁殖。",muted);
             GUILayout.EndScrollView();
+        }
+        void DrawEvolutionCohorts()
+        {
+            GUILayout.Space(16);GUILayout.Label("出生构型与生命结果",accent);
+            GUILayout.Label("按成年基因构型分组，只统计开始记录后出生的个体。幼体按成年蓝图分组；成体结果来自实际发育，仍存活的幼体尚未得到最终结果。",muted);
+            foreach(var cohort in reportCohorts){
+                GUILayout.Space(6);GUILayout.Label(cohort.name+" · "+cohort.born+" 只出生",small);
+                if(cohort.born==0){GUILayout.Label("尚无连续记录样本",muted);continue;}
+                ReportRow("存活 / 已死亡",$"{cohort.alive} / {cohort.dead}");ReportRow("曾成熟 / 曾繁殖",$"{cohort.adult} / {cohort.breeders}");ReportRow("后代成熟 / 再繁殖",$"{cohort.offspringMature} / {cohort.offspringBreed}");
+                if(cohort.dead>0)ReportRow("死亡者曾成熟 / 繁殖",$"{cohort.completedMature} / {cohort.completedBreeders}（共{cohort.dead}）");
+                if(cohort.measured>0){ReportRow("吸收 / 活动消耗",$"{cohort.assimilated:F2} / {cohort.energySpent:F2}");ReportRow("繁殖能量投入",$"{cohort.reproductiveInvestment:F2}");ReportRow("每米运动能耗",cohort.measuredDistance>.01?$"{cohort.movementWork/cohort.measuredDistance:F3} 能量/m":"移动样本不足");GUILayout.Label($"能量记录 {cohort.measured}/{cohort.born} 份；活着的幼体和未繁殖个体尚无最终结果。",muted);}
+            }
+            GUILayout.Label($"档案 {simulation.state.lifeRecords.Count}/{EvolutionEvidence.Capacity} · 已淘汰 {simulation.state.retiredLifeRecords} 份。同一后代分别计入双亲；分组样本年龄、数量与环境不同，不能直接当成因果排名。",muted);
         }
     }
 }

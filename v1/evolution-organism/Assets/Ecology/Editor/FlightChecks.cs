@@ -20,7 +20,8 @@ namespace Ecology.Editor
             Check(expressed>100,"Wing inheritance disconnected");
             var c=new Creature{genome=g};c.wingJoints.Add(new WingJointState{innovation=1,side=1,stroke=.5f,damage=.3f});var snapshot=c.Snapshot();snapshot.genome.wings[0].span=.05f;snapshot.wingJoints[0].damage=1;Check(c.genome.wings[0].span==.8f&&c.wingJoints[0].damage==.3f,"Snapshot shares wing state");
             var restored=JsonUtility.FromJson<Creature>(JsonUtility.ToJson(c));Check(restored.wingJoints[0].stroke==.5f&&restored.genome.WingCount==4,"Wing save lost actuator state");
-            var saved=JsonUtility.FromJson<WorldState>(File.ReadAllText("Validation/history/pre-bodyplan-v6-world.json"));int n=saved.creatures.Count;var migrated=new Simulation(saved);Check(migrated.state.version==9&&migrated.state.creatures.Count==n,"Migration lost population");foreach(var a in migrated.state.creatures)Check(a.genome.WingCount==0,"Migration injected wings into adults");
+            // A reproducible v6 schema fixture; release checks must not depend on a personal runtime backup.
+            var saved=new Simulation(20261013).state.Snapshot();saved.version=6;saved.realismRevision=0;int n=saved.creatures.Count;var migrated=new Simulation(saved);Check(migrated.state.version==9&&migrated.state.creatures.Count==n,"Migration lost population");foreach(var a in migrated.state.creatures)Check(a.genome.WingCount==0,"Migration injected wings into adults");
             var report=new {passed=true,wingedDescendants=expressed,migrationPopulation=n,speedSquared=true,zeroSpeedNoLift=true,wingMassPaid=true,isolatedSnapshot=true,actuatorResume=true};File.WriteAllText("Validation/flight-rules.json",Newtonsoft.Json.JsonConvert.SerializeObject(report,Newtonsoft.Json.Formatting.Indented));return report;
         }
         public static object EcologyLinks()

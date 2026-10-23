@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 namespace Ecology
 {
     // Reduced-order alternative: one massive body, planted ray contacts, constrained ground reactions, visual IK.
@@ -18,11 +19,12 @@ namespace Ecology
         readonly ContactWorkspace driveWorkspace=new ContactWorkspace(),holdWorkspace=new ContactWorkspace();
         static readonly IComparer<Vector2> comparePoints=Comparer<Vector2>.Create((a,b)=>a.x==b.x?a.y.CompareTo(b.y):a.x.CompareTo(b.x));
         int moving=-1,nextLeg;float swingTime,contactLoss;
-        public bool assisting,walkingActive;public float footTravel;
+        public bool assisting,walkingActive,foraging;public float footTravel,crawlAllocation;
+        readonly PhysicsScene physicsScene;
         public int grounded;public float supportRatio,residual;public bool anatomicalSupport;
         public GroundLegRig(Rigidbody root,Creature c,Mesh mesh,Material material,MaterialPropertyBlock color)
         {
-            body=root;energyCapacity=Simulation.CapacityForGenome(c.genome);muscleAreaBase=c.genome.muscle*c.genome.metabolism*BodyPlan.Measure(c.genome).strength*c.genome.width*c.genome.density*Mathf.Pow(c.genome.size/.42f,2);rotation=body.rotation;position=body.position;center=body.worldCenterOfMass;float bodyMass=body.mass;Vector3 weighted=body.centerOfMass*bodyMass,inertia=body.inertiaTensor;float total=bodyMass;
+            body=root;physicsScene=root.gameObject.scene.GetPhysicsScene();energyCapacity=Simulation.CapacityForGenome(c.genome);muscleAreaBase=c.genome.muscle*c.genome.metabolism*BodyPlan.Measure(c.genome).strength*c.genome.width*c.genome.density*Mathf.Pow(c.genome.size/.42f,2);rotation=body.rotation;position=body.position;center=body.worldCenterOfMass;float bodyMass=body.mass;Vector3 weighted=body.centerOfMass*bodyMass,inertia=body.inertiaTensor;float total=bodyMass;
             foreach(var a in c.genome.appendages)for(int k=0;k<(a.paired?2:1);k++){
                 var leg=new Leg{gene=a,anchor=BodyMorphology.Socket(c.genome,a,k==0?-1:1),
                     length=a.length,radius=a.thickness*1.35f,phase=a.phase+k*Mathf.PI,side=k==0?-1:1,mass=AppendageShape.Mass(a),footArea=AppendageShape.FootArea(a),bearing=AppendageShape.BearingFactor(a),weakAxis=AppendageShape.WeakAxis(a)};
@@ -40,7 +42,7 @@ namespace Ecology
             legs.Sort((a,b)=>a.side!=b.side?a.side.CompareTo(b.side):(a.side<0?a.anchor.z.CompareTo(b.anchor.z):b.anchor.z.CompareTo(a.anchor.z)));
         }
         bool Ground(Vector3 at,float length,out RaycastHit hit)
-            =>Physics.Raycast(at+Vector3.up*length,Vector3.down,out hit,length*3,~(1<<9),QueryTriggerInteraction.Ignore);
+            =>physicsScene.Raycast(at+Vector3.up*length,Vector3.down,out hit,length*3,~(1<<9),QueryTriggerInteraction.Ignore);
         Vector3 Knee(Vector3 hip,Vector3 target,float length,float fraction,out Vector3 reachable)
         {
             Vector3 v=target-hip;float upper=length*fraction,lower=length-upper;float d=Mathf.Clamp(v.magnitude,Mathf.Abs(upper-lower)+.001f,length*.999f);Vector3 direction=v.sqrMagnitude>.000001f?v.normalized:Vector3.down;
@@ -55,7 +57,7 @@ namespace Ecology
         public void Drive(Creature c,Simulation sim,float dt,float time)
         {
             rotation=body.rotation;position=body.position;center=body.worldCenterOfMass;
-            contacts.Clear();grounded=0;walkingActive=false;float targetHeight=0,averageLength=0;Vector3 normal=Vector3.zero;
+            contacts.Clear();grounded=0;walkingActive=foraging=false;crawlAllocation=0;float targetHeight=0,averageLength=0;Vector3 normal=Vector3.zero;
             Vector3 direction=LocomotionIntent.Direction(c,body.position);
             float energy=Mathf.Clamp01(c.energy/Mathf.Max(.05f,energyCapacity*.2f))*(1-c.flightAllocation),muscleArea=muscleAreaBase*energy;
             float forceBudget=18*muscleArea,torqueBudget=7*muscleArea;
@@ -79,9 +81,16 @@ namespace Ecology
             supportRatio=capacity/Mathf.Max(.001f,body.mass*Physics.gravity.magnitude);
             contactLoss=contacts.Count>=3&&supportRatio>=1?0:contactLoss+dt;
             if(contactLoss>.5f){moving=-1;AssistCrawl(c,sim,dt,time,direction,forceBudget,torqueBudget);return;}
+            if(moving<0&&direction.sqrMagnitude>.1f){
+                float bestRemaining=0;foreach(var contact in contacts)bestRemaining=Mathf.Max(bestRemaining,capacity-contact.maxNormal*Mathf.Max(0,contact.normal.y));
+                // Standing on all feet does not prove one can be lifted. Use belly-assisted
+                // motion when unloading any foot would exceed the real support budget.
+                if(contacts.Count<4||bestRemaining<body.mass*Physics.gravity.magnitude*1.05f){AssistCrawl(c,sim,dt,time,direction,forceBudget,torqueBudget);return;}
+            }
             walkingActive=true;assisting=false;
             if(contacts.Count==0){residual=body.mass*Physics.gravity.magnitude;return;}
             targetHeight/=contacts.Count;averageLength/=contacts.Count;normal.Normalize();
+            foraging=ForagingPosture.Target(c,sim,position,out float feedingHeight,rotation);if(foraging)targetHeight=Mathf.Min(targetHeight,feedingHeight);
             float frequency=c.genome.speed*4/(Mathf.PI*2);
             Vector3 centroid=Vector3.zero;foreach(var foot in contacts)centroid+=foot.point;centroid/=contacts.Count;
             Vector3 planarTarget=centroid;
@@ -126,7 +135,7 @@ namespace Ecology
         void AssistCrawl(Creature c,Simulation sim,float dt,float time,Vector3 direction,float forceBudget,float torqueBudget)
         {
             assisting=false;grounded=0;supportRatio=0;residual=0;
-            float effort=0;Vector3 normal=Vector3.up;bool wantsMotion=direction.sqrMagnitude>.1f;
+            float effort=0,usedForce=0,upForce=0;bool wantsMotion=direction.sqrMagnitude>.1f&&forceBudget>.000001f&&torqueBudget>.000001f;
             foreach(var l in legs){
                 Vector3 hip=(position+rotation*l.anchor);
                 if(!wantsMotion){
@@ -149,21 +158,24 @@ namespace Ecology
                 if(stance){
                     if(!l.wasStance||!l.initialized){l.foot=target;l.initialized=true;}
                     if((l.foot-hip).magnitude<l.length*.99f){
-                        float lever=Mathf.Max(.05f,(hip-l.foot).magnitude);
                         float normalCapacity=Mathf.Min(forceBudget/Mathf.Max(1,legs.Count),1200*Mathf.PI*Mathf.Pow(l.radius/1.35f,2)*c.genome.muscle*l.bearing);
                         normalCapacity=Mathf.Min(normalCapacity,1200*l.footArea);
-                        float friction=.6f*Mathf.Min(normalCapacity,body.mass*Physics.gravity.magnitude/Mathf.Max(1,legs.Count));
-                        float maxForce=Mathf.Min(friction,torqueBudget*l.weakAxis/Mathf.Max(1,legs.Count)/lever);
+                        float targetNormal=Mathf.Min(normalCapacity,body.mass*Physics.gravity.magnitude/(Mathf.Max(1,legs.Count)*1.4f));
                         Vector3 velocity=Vector3.ProjectOnPlane(body.linearVelocity,hit.normal);
-                        Vector3 force=Vector3.ClampMagnitude(Vector3.ProjectOnPlane(forward*(.12f*c.genome.speed)-velocity,hit.normal)*body.mass*5,maxForce);
-                        body.AddForceAtPosition(force,l.foot);grounded++;assisting=true;normal=hit.normal;
-                        effort+=(Mathf.Abs(Vector3.Dot(force,velocity))+.04f*force.magnitude)*dt*.06f;
+                        var contact=new LegContact{point=l.foot,normal=hit.normal,hip=hip,knee=l.knee,friction=.6f,maxNormal=normalCapacity,maxHipTorque=torqueBudget*l.weakAxis/Mathf.Max(1,legs.Count),maxKneeTorque=torqueBudget*l.weakAxis*.7f/Mathf.Max(1,legs.Count)};
+                        // Tangential traction is supported by an actual upward normal reaction.
+                        // The same friction cone and joint-torque projection as full walking bounds both.
+                        Vector3 request=hit.normal*targetNormal+Vector3.ProjectOnPlane(forward*(.12f*c.genome.speed)-velocity,hit.normal)*body.mass*5;
+                        Vector3 force=ContactWrenchSolver.Project(contact,request);
+                        body.AddForceAtPosition(force,l.foot);grounded++;assisting=force.sqrMagnitude>.000001f||assisting;usedForce+=force.magnitude;upForce+=Mathf.Max(0,force.y);
+                        effort+=(Mathf.Abs(Vector3.Dot(force,body.GetPointVelocity(l.foot)))+.04f*force.magnitude)*dt*.06f;
                     }else stance=false;
                 }
                 if(!stance){Vector3 previous=l.foot;l.foot=target+hit.normal*Mathf.Sin(swing*Mathf.PI)*l.length*.28f;if(l.initialized)footTravel+=Mathf.Min(l.length,(l.foot-previous).magnitude);l.initialized=true;}
                 l.wasStance=stance;Draw(l,hip,l.foot);
                 effort+=l.mass*l.length*l.length*Mathf.Pow(c.genome.speed,3)*dt*.03f;
             }
+            crawlAllocation=Mathf.Clamp01(usedForce/Mathf.Max(.0001f,forceBudget));supportRatio=upForce/Mathf.Max(.001f,body.mass*Physics.gravity.magnitude);
             c.work+=effort;sim.Charge(c,effort);
         }
         static float Cross(Vector2 a,Vector2 b,Vector2 c)=> (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
@@ -191,7 +203,8 @@ namespace Ecology
         {
             c.groundedFeet=grounded;c.supportRatio=supportRatio;c.contactResidual=residual;
             if(!walkingActive&&assisting)c.motion="足部助爬 · 腹部支撑";
-            if(walkingActive)c.motion=supportRatio<1?"承载不足 · 受阻":grounded==0?"足部未接地":"接触约束步态";
+            if(walkingActive&&foraging)c.motion="屈足取食 · 接触支撑";
+            else if(walkingActive)c.motion=supportRatio<1?"承载不足 · 受阻":grounded==0?"足部未接地":"接触约束步态";
         }
     }
 }

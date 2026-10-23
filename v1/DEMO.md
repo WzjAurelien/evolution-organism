@@ -1,6 +1,8 @@
 # 持续生态 Demo v10
 
-独立应用为 `evolution-organism/Builds/EvolutionOrganismDemo.app`；也可在 Unity 打开 `Assets/Scenes/EcologyDemo.unity`，点击 Play。本次本机预览载入两小时自然演化试跑的完整世界，便于直接看有足个体；“重建初始世界”可重新从 32 只无足 slime 开始，旧版本存档保留。
+当前归档版本为v20 / 0.20.0，以下保留早期规则说明。归档与独立运行见根目录 [ARCHIVE.md](../ARCHIVE.md)，最新机制见 [MORPHOLOGY_SELECTION.md](MORPHOLOGY_SELECTION.md)。启动脚本继续使用 `v19-playground`，创建新世界会保留旧文件；编号搜索也支持保留范围内的死亡档案。
+
+归档独立应用为根目录 `Game/EvolutionOrganismDemo.app`；也可在 Unity 打开 `Assets/Scenes/EcologyDemo.unity`，点击 Play。本次本机预览载入两小时自然演化试跑的完整世界，便于直接看有足个体；“重建初始世界”可重新从 32 只无足 slime 开始，旧版本存档保留。
 
 新资源规则、容量、恢复、消化和选择数值见 [FOOD_MODEL.md](FOOD_MODEL.md)。原世界自动迁移到格式9，旧文件保留。
 

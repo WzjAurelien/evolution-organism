@@ -18,6 +18,7 @@ namespace Ecology
                 capacity=Capacity(c),growthScale=c.growthScale,limbs=c.genome.LimbCount,wings=c.genome.WingCount,adultReached=c.matureGenome==null||c.growthScale>=.999f,
                 cause=hunted?"被捕食":c.health<=0?"伤势致死":c.energy<=.001f?"能量耗尽":c.age>c.lifespan?"寿命结束":"其他"});
             if(state.recentDeaths.Count>48)state.recentDeaths.RemoveAt(0);
+            EvolutionEvidence.Death(state,c,state.recentDeaths[state.recentDeaths.Count-1].cause);
         }
         void RecoverInjury(Creature c,float dt)
         {

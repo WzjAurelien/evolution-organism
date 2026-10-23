@@ -5,7 +5,9 @@ namespace Ecology
 {
     public struct FoodQuote
     {
-        public FoodKind kind;public int cell,grassSlot;public Vector2 point;public float height,rawRate,efficiency,handling,netRate,confidence,travelSeconds,travelCost,score;public double stock;public bool accessible,remembered;public string reason;
+        public FoodKind kind;public int cell,grassSlot;public Vector2 point;public float height,rawRate,efficiency,handling,netRate,confidence,travelSeconds,travelCost,score;public double stock;public bool accessible,remembered;
+        string reasonText;public float availableJaw,requiredJaw;
+        public string reason {get=>reasonText=="咬力不足"?$"咬力不足 {availableJaw:F2}/{requiredJaw:F2}":reasonText;set=>reasonText=value;}
     }
     public partial class Simulation
     {
@@ -22,11 +24,16 @@ namespace Ecology
             return baseRate*Mathf.Pow(c.genome.size/.42f,2.1f)*Mathf.Sqrt(c.genome.width)*c.genome.plantEfficiency*c.genome.gutSize;
         }
         public static float JawForce(Genome g)=>g.bite*g.muscle*g.width*g.density*Mathf.Pow(g.size/.42f,2);
+        public static Vector3 MouthOffset(Genome g)
+        {
+            var local=new Vector3(0,-g.size*.1f*g.bodyDepth,g.size*g.length);
+            if(BodyPlan.Expressed(g)){local.z=BodyPlan.Max(g)*BodyPlan.Scale(g).z;local.y=g.sections[g.sections.Count-1].offsetY*BodyPlan.Scale(g).y;}
+            return local;
+        }
         public Vector3 Mouth(Creature c)
         {
-            var g=c.genome;float y=externalMotion?c.bodyHeight:GroundHeight(c.position)+BodyPlan.BellyDepth(g);var local=new Vector3(0,-g.size*.1f*g.bodyDepth,g.size*g.length);
-            if(BodyPlan.Expressed(g)){local.z=BodyPlan.Max(g)*BodyPlan.Scale(g).z;local.y=g.sections[g.sections.Count-1].offsetY*BodyPlan.Scale(g).y;}
-            return new Vector3(c.position.x,y,c.position.y)+c.rotation*local;
+            float y=externalMotion?c.bodyHeight:GroundHeight(c.position)+BodyPlan.BellyDepth(c.genome);
+            return new Vector3(c.position.x,y,c.position.y)+c.rotation*MouthOffset(c.genome);
         }
         static Vector2 GroundTarget(int cell,Vector2 from)
         {
@@ -46,7 +53,7 @@ namespace Ecology
             foreach(var a in g.appendages)mass+=AppendageShape.Mass(a)*(a.paired?2:1);foreach(var w in g.wings)mass+=w.Mass*(w.paired?2:1);
             return lift*Mathf.Pow(Mathf.Min(1,torque/Mathf.Max(.001f,inertial)),2)/Mathf.Max(.001f,mass*Physics.gravity.magnitude);
         }
-        public FoodQuote QuoteFood(Creature c,int cell,FoodKind kind,bool contact=false,float wingPotential=-1,float standingReach=-1,float maintenance=-1)
+        public FoodQuote QuoteFood(Creature c,int cell,FoodKind kind,bool contact=false,float wingPotential=-1,float standingReach=-1,float maintenance=-1,int grassSlot=-1)
         {
             var q=new FoodQuote{kind=kind,cell=cell,reason="没有资源"};if(cell<0||cell>=VegetationField.Count||kind==FoodKind.Meat)return q;
             VegetationField.Regrow(state,cell);var patch=ResourcePatch.At(cell,state);q.stock=VegetationField.Stock(state,kind)[cell];q.efficiency=Assimilation(c.genome,kind,patch.fiber);
@@ -58,7 +65,7 @@ namespace Ecology
             q.point=kind==FoodKind.Leaves||kind==FoodKind.Fruit?VegetationField.TreePoint(cell,state.seed):kind==FoodKind.Seeds?VegetationField.Center(cell):GroundTarget(cell,c.position);
             if(kind==FoodKind.Grass){
                 var from=new Vector2(mouth.x,mouth.z);
-                q.grassSlot=contact?LocalGrass.Slot(cell,from):LocalGrass.Choose(state,cell,from,(maintenance>=0?maintenance:Maintenance(c))/Mathf.Max(.05f,q.efficiency),RawIntake(c,kind));
+                q.grassSlot=contact?LocalGrass.Slot(cell,from):grassSlot>=0&&grassSlot<LocalGrass.Count?grassSlot:LocalGrass.Choose(state,cell,from,(maintenance>=0?maintenance:Maintenance(c))/Mathf.Max(.05f,q.efficiency),RawIntake(c,kind));
                 q.stock=LocalGrass.Stock(state,cell,q.grassSlot);
                 q.point=LocalGrass.Center(cell,q.grassSlot);
                 // Keep a grazer still only while its mouth is over an adequate patch.
@@ -67,7 +74,7 @@ namespace Ecology
             }
             float ground=GroundHeight(q.point);q.height=kind==FoodKind.Leaves?VegetationField.LeafHeight(cell,state):kind==FoodKind.Fruit?VegetationField.FruitHeight(cell,state):.18f;
             q.efficiency=Assimilation(c.genome,kind,patch.fiber);q.rawRate=RawIntake(c,kind)*(float)(q.stock/(q.stock+Math.Max(kind==FoodKind.Grass?.005:.05,patch.Capacity(kind)*.12/(kind==FoodKind.Grass?LocalGrass.Count:1))));q.handling=kind==FoodKind.Seeds?.008f*patch.hardness:kind==FoodKind.Leaves?.0015f:0;
-            if(kind==FoodKind.Seeds){if(JawForce(c.genome)<patch.hardness){q.reason=$"咬力不足 {JawForce(c.genome):F2}/{patch.hardness:F2}";q.rawRate=0;return q;}q.rawRate/=1+patch.hardness*.4f;}
+            if(kind==FoodKind.Seeds){float jaw=JawForce(c.genome);if(jaw<patch.hardness){q.reason="咬力不足";q.availableJaw=jaw;q.requiredJaw=patch.hardness;q.rawRate=0;return q;}q.rawRate/=1+patch.hardness*.4f;}
             if(contact){
                 Vector2 flat=new Vector2(mouth.x,mouth.z);bool hit;
                 if(kind==FoodKind.Grass)hit=VegetationField.Index(flat)==cell&&LocalGrass.Slot(cell,flat)==q.grassSlot&&ground>.3f&&mouth.y-GroundHeight(flat)>=-.1f&&mouth.y-GroundHeight(flat)<=.45f;
@@ -101,7 +108,7 @@ namespace Ecology
             return gain;
         }
         static int PoolKey(FoodQuote q)=>q.cell*(LocalGrass.Count+4)+(q.kind==FoodKind.Grass?4+q.grassSlot:(int)q.kind);
-        sealed class FoodPool{public double stock,demand;}
+        struct FoodPool{public double stock,demand;}
         readonly Dictionary<int,FoodPool> foodPools=new Dictionary<int,FoodPool>();
         readonly FoodQuote[] foodChoices=new FoodQuote[PopulationBudget];readonly float[] foodTime=new float[PopulationBudget];readonly int[] triedFoods=new int[PopulationBudget];
         FoodQuote BestContact(Creature c,int tried)
@@ -118,6 +125,7 @@ namespace Ecology
                     var c=state.creatures[i];var q=BestContact(c,triedFoods[i]);foodChoices[i]=q;if(!q.accessible||foodTime[i]<=0)continue;triedFoods[i]|=1<<(int)q.kind;
                     int key=PoolKey(q);if(!foodPools.TryGetValue(key,out var pool)){pool=new FoodPool{stock=q.stock};foodPools[key]=pool;}
                     pool.demand+=Math.Min(q.rawRate*foodTime[i],Math.Min(IntakeRoom(c),Math.Max(0,Capacity(c)-c.energy-GutPotential(c))/q.efficiency));
+                    foodPools[key]=pool;
                 }
                 for(int i=0;i<n;i++){
                     var c=state.creatures[i];var q=foodChoices[i];if(!q.accessible||foodTime[i]<=0)continue;var pool=foodPools[PoolKey(q)];double quota=Math.Min(q.rawRate*foodTime[i],Math.Min(IntakeRoom(c),Math.Max(0,Capacity(c)-c.energy-GutPotential(c))/q.efficiency))*Math.Min(1,pool.stock/Math.Max(.000000001,pool.demand));
@@ -189,9 +197,13 @@ namespace Ecology
         }
         void ChoosePlant(Creature c)
         {
-            // Threat/mate sensing remains frequent; a profitable grass plan needs no full-map rescan every .7s.
-            if(c.age<c.foodPlanUntil&&c.foodPlanCell>=0){var observed=QuoteFood(c,c.foodPlanCell,FoodKind.Grass);if(CanSenseFood(c,observed.point,observed.height))ObservePlant(c,observed);var q=CanSenseFood(c,observed.point,observed.height)?ScoreFood(c,observed):default;if(q.accessible&&q.netRate>Maintenance(c)*1.15f){RecordPlantBudget(c,q);ApplyPlant(c,q);return;}}
-            var best=BestPlant(c);RecordPlantBudget(c,best);c.foodPlanUntil=c.age+4;c.foodPlanCell=best.accessible&&best.kind==FoodKind.Grass?best.cell:-1;ApplyPlant(c,best);
+            var current=PlannedFood(c);
+            if(current.accessible&&c.age<c.foodReviewAt){RecordPlantBudget(c,current);ApplyPlant(c,current);return;}
+            var best=BestPlant(c);c.foodReviewAt=c.age+3;
+            // A small fluctuating advantage does not justify discarding a viable journey.
+            // Threats and mating are still evaluated before this method, every decision.
+            if(current.accessible&&current.score>=0&&best.accessible&&best.score-current.score<Mathf.Max(Maintenance(c)*.1f,Mathf.Abs(current.score)*.12f))best=current;
+            RecordPlantBudget(c,best);ApplyPlant(c,best);
         }
         void RecordPlantBudget(Creature c,FoodQuote q)
         {c.plantBudgetKnown=true;c.plantBudgetAt=c.age;c.plantBudgetScore=q.accessible&&float.IsFinite(q.score)?q.score:-Maintenance(c);}
@@ -200,8 +212,9 @@ namespace Ecology
         {
             int current=VegetationField.Index(c.position);
             if(best.accessible){c.plantTarget=best.cell;c.plantKind=(int)best.kind;c.leafGoal=best.kind==FoodKind.Leaves||best.kind==FoodKind.Fruit;c.goal=best.point;c.action=(best.remembered?"回访":"寻找")+FoodName(best.kind);c.expectedFoodRate=best.netRate;c.foodTravelCost=best.travelCost;c.foodScore=best.score;c.foodReason=best.remembered?"依据旧记忆回访，储量尚待确认":best.score>0?"预期净收益为正":"预期收益不足，选择当前损失较小的食物";
+                KeepFoodPlan(c,best);
                 if(best.cell==current&&best.kind==FoodKind.Grass){c.action=LocomotionIntent.Moving(c)?"迁往新草斑":"草地生活";if(c.action=="草地生活")Separate(c);}
-            }else{c.foodReason="视野内没有可达且付得起路费的食物";c.expectedFoodRate=0;c.foodScore=0;if((c.goal-c.position).sqrMagnitude<1||ExperienceMemory.RouteBlocked(c,c.goal)||c.navigation!=null&&(c.navigation.status==RouteStatus.Unreachable||c.navigation.status==RouteStatus.SearchLimit))c.goal=ExploreRemembered(c);c.action="探索资源";}
+            }else{c.foodPlanUntil=0;c.foodPlanCell=-1;c.foodReason="视野内没有可达且付得起路费的食物";c.expectedFoodRate=0;c.foodScore=0;if((c.goal-c.position).sqrMagnitude<1||ExperienceMemory.RouteBlocked(c,c.goal)||c.navigation!=null&&(c.navigation.status==RouteStatus.Unreachable||c.navigation.status==RouteStatus.SearchLimit))c.goal=ExploreRemembered(c);c.action="探索资源";}
         }
     }
 }
