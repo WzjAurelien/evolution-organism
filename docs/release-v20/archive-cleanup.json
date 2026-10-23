@@ -1,0 +1,18 @@
+{
+  "date": "2026-10-23",
+  "sourceBackupCommit": "98ad203ba322827f69b19b4c4303b150a774ce6a",
+  "removedPaths": 29,
+  "removedFiles": 32082,
+  "previouslyAllocatedBytes": 1806200832,
+  "logicalRemovedBytes": 2013118431,
+  "formalSaveFilesPreserved": 51,
+  "formalSaveHashesUnchanged": true,
+  "gameBundleUnchanged": false,
+  "editorUninstalled": false,
+  "regenerableUnityCacheRemoved": true,
+  "previouslyCloudEvictedFilesIncluded": true,
+  "gameAssemblyUnchanged": true,
+  "signatureRepaired": true,
+  "signatureVerificationPassed": true,
+  "localGameLocation": "~/Applications/EvolutionOrganismDemo.app"
+}

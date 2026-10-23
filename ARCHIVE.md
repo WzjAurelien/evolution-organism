@@ -6,7 +6,9 @@
 
 在本机双击根目录 `打开演化试玩.command`。脚本优先启动 `Game/EvolutionOrganismDemo.app`；也兼容以后重新构建的 `v1/evolution-organism/Builds/EvolutionOrganismDemo.app`。整个.app包必须保留，不能只取出其中一个可执行文件。
 
-运行需要Apple Silicon Mac和macOS 12及以上；不需要Unity编辑器、Hub、CLI或开发环境。安装Unity编辑器是否存在不会影响已经构建好的游戏。当前没有卸载编辑器。以后若想修改源码或重新构建，再安装Unity 6000.6.5f1及相应依赖。
+本机实际游戏放在 `~/Applications/EvolutionOrganismDemo.app`，避开桌面iCloud给.app自动附加的Finder元数据；根目录Game中的同名项是指向它的链接。本机可直接双击Applications中的游戏，原启动脚本也继续有效。Release包中的Game包含真正的完整应用，不是指向本机的链接。
+
+运行需要Apple Silicon Mac和macOS 12及以上；不需要Unity编辑器、Hub、CLI或开发环境。安装Unity编辑器是否存在不会影响已经构建好的游戏。当前没有卸载编辑器。归档时修复了原运行库签名，并重新进行本地ad-hoc签名和完整校验，游戏程序集不变；这不是Apple Developer ID公证发行包。以后若想修改源码或重新构建，再安装Unity 6000.6.5f1及相应依赖。
 
 ## 存档
 
@@ -27,3 +29,7 @@ Release游戏包包括Game目录、启动脚本、初始世界及本说明。下
 清理项为Unity工程的Library（包括原链接指向的专用Unity缓存）、Library 2、Temp、Logs、obj、UserSettings、自动生成的IDE项目文件、历史Validation输出、两份旧.app、Builds中的非发布调试副本、Python缓存和应用专用UI测试数据。保留最终报告摘要于docs/release-v20；文档里旧Validation路径只作为历史位置。
 
 未来恢复开发：克隆仓库，在Unity Hub打开v1/evolution-organism，使用6000.6.5f1等待重新生成Library和还原包依赖，打开Assets/Scenes/EcologyDemo.unity。通过Tools → Ecology → Build macOS Demo重新构建。若Game归档版仍在，启动脚本会优先使用归档版；测试新构建请直接启动Builds中的应用或明确替换Game，先备份存档。
+
+## 归档验证
+
+清理前被删除项目的本地分配空间约1.68GiB（约1.81GB），其中部分历史文件此前已被iCloud腾空，逻辑大小约1.87GiB，不把它们重复计算为本次释放空间。删除缓存后，在编辑器未运行时以原世界副本打开独立游戏窗口并运行15秒，模拟继续推进，正式存档51份的SHA256均未改变。代码签名校验通过。游戏保持原始0.20.0程序集，只修复签名，没有更改玩法。验收见docs/release-v20/archive-runtime.json与archive-cleanup.json。

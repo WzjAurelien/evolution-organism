@@ -9,6 +9,7 @@ if [[ ! -d "$ecology_app" ]]; then
   print -u2 "未找到游戏。请从 GitHub 的 v0.20.0 Release 下载游戏包并解压，或使用 Unity 重新构建。"
   exit 1
 fi
+ecology_app="${ecology_app:A}"
 ecology_base="$HOME/Library/Application Support/Zijin/Evolution Organism Demo"
 ecology_data="$ecology_base/v19-playground"
 mkdir -p "$ecology_data"

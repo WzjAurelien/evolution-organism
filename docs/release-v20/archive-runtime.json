@@ -1,0 +1,15 @@
+{
+  "passed": true,
+  "version": "0.20.0",
+  "editorRunning": false,
+  "projectLibraryAbsent": true,
+  "nativeWindowOpened": true,
+  "simulationAdvanced": 128.70000191777945,
+  "elapsed": 15.042136375000002,
+  "formalSaveFilesPreserved": 51,
+  "formalSaveHashesUnchanged": true,
+  "signatureVerificationPassed": true,
+  "assemblySha256": "0371acfabdd9f59a5863bfdc3f0fb6f897b5a55822d3afe810b5355fc90b3230",
+  "limitedShortRun": true,
+  "afterFinalSigning": true
+}

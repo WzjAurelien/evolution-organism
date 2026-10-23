@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "appFiles": 193,
+  "sha256": "2c2e17ac794b844b5d0a6f276134dee2b234c46a3672eefc329f027ef9f50d8a",
+  "bytes": 43778284,
+  "containsPersonalWorld": false,
+  "signatureVerified": true,
+  "gameAssemblyUnchanged": true,
+  "nativeExtractVerificationPassed": true
+}
