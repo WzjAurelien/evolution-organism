@@ -1,7 +1,10 @@
 #!/bin/zsh
 set -e
 ecology_root="${0:A:h}"
-ecology_app="$ecology_root/Game/EvolutionOrganismDemo.app"
+ecology_app="$HOME/Applications/EvolutionOrganismDemo.app"
+if [[ ! -d "$ecology_app" ]]; then
+  ecology_app="$ecology_root/Game/EvolutionOrganismDemo.app"
+fi
 if [[ ! -d "$ecology_app" ]]; then
   ecology_app="$ecology_root/v1/evolution-organism/Builds/EvolutionOrganismDemo.app"
 fi

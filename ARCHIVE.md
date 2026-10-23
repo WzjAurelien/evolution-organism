@@ -4,11 +4,11 @@
 
 ## 打开游戏
 
-在本机双击根目录 `打开演化试玩.command`。脚本优先启动 `Game/EvolutionOrganismDemo.app`；也兼容以后重新构建的 `v1/evolution-organism/Builds/EvolutionOrganismDemo.app`。整个.app包必须保留，不能只取出其中一个可执行文件。
+在本机双击根目录 `打开演化试玩.command`。脚本优先启动本机 `~/Applications/EvolutionOrganismDemo.app`；未安装时依次回退到Release包中的 `Game/EvolutionOrganismDemo.app` 和重新构建的 `v1/evolution-organism/Builds/EvolutionOrganismDemo.app`。整个.app包必须保留，不能只取出其中一个可执行文件。
 
-本机实际游戏放在 `~/Applications/EvolutionOrganismDemo.app`，避开桌面iCloud给.app自动附加的Finder元数据；根目录Game中的同名项是指向它的链接。本机可直接双击Applications中的游戏，原启动脚本也继续有效。Release包中的Game包含真正的完整应用，不是指向本机的链接。
+本机实际游戏放在 `~/Applications/EvolutionOrganismDemo.app`，避开桌面iCloud给.app自动附加的Finder元数据；项目Game中的同名应用链接已移除，避免搜索出现重复入口；Game只保留文件校验清单。本机可直接双击Applications中的游戏，原启动脚本也继续有效。Release包中的Game包含真正的完整应用，不是指向本机的链接。
 
-运行需要Apple Silicon Mac和macOS 12及以上；不需要Unity编辑器、Hub、CLI或开发环境。安装Unity编辑器是否存在不会影响已经构建好的游戏。当前没有卸载编辑器。归档时修复了原运行库签名，并重新进行本地ad-hoc签名和完整校验，游戏程序集不变；这不是Apple Developer ID公证发行包。以后若想修改源码或重新构建，再安装Unity 6000.6.5f1及相应依赖。
+运行需要Apple Silicon Mac和macOS 12及以上；不需要Unity编辑器、Hub、CLI或开发环境。安装Unity编辑器是否存在不会影响已经构建好的游戏。Unity编辑器和Unity Hub已由用户卸载。归档时修复了原运行库签名，并重新进行本地ad-hoc签名和完整校验，游戏程序集不变；这不是Apple Developer ID公证发行包。以后若想修改源码或重新构建，再安装Unity 6000.6.5f1及相应依赖。
 
 ## 存档
 
@@ -28,7 +28,7 @@ Release游戏包包括Game目录、启动脚本、初始世界及本说明。下
 
 清理项为Unity工程的Library（包括原链接指向的专用Unity缓存）、Library 2、Temp、Logs、obj、UserSettings、自动生成的IDE项目文件、历史Validation输出、两份旧.app、Builds中的非发布调试副本、Python缓存和应用专用UI测试数据。保留最终报告摘要于docs/release-v20；文档里旧Validation路径只作为历史位置。
 
-未来恢复开发：克隆仓库，在Unity Hub打开v1/evolution-organism，使用6000.6.5f1等待重新生成Library和还原包依赖，打开Assets/Scenes/EcologyDemo.unity。通过Tools → Ecology → Build macOS Demo重新构建。若Game归档版仍在，启动脚本会优先使用归档版；测试新构建请直接启动Builds中的应用或明确替换Game，先备份存档。
+未来恢复开发：克隆仓库，在Unity Hub打开v1/evolution-organism，使用6000.6.5f1等待重新生成Library和还原包依赖，打开Assets/Scenes/EcologyDemo.unity。通过Tools → Ecology → Build macOS Demo重新构建。启动脚本优先使用本机Applications里的已安装游戏；测试新构建请直接启动Builds中的应用或明确替换Game，先备份存档。
 
 ## 归档验证
 

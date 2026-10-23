@@ -6,7 +6,7 @@
 
 ## 已停止开发并归档（2026-10-23）
 
-保留当前 **v20 / 0.20.0** 源码与可独立运行的 macOS Apple Silicon 游戏。双击根目录 `打开演化试玩.command`，优先运行 `Game/EvolutionOrganismDemo.app`，继续原来的v19世界。本机游戏本体保存在 `~/Applications/EvolutionOrganismDemo.app`，Game目录保留链接，避免iCloud改变应用元数据。运行游戏不需要Unity编辑器、Unity Hub或Unity CLI。游戏包备份见私有仓库 [v0.20.0 Release](https://github.com/WzjAurelien/evolution-organism/releases/tag/v0.20.0)。源码、保留数据、清理范围与重新开发说明见 [ARCHIVE.md](ARCHIVE.md)。
+保留当前 **v20 / 0.20.0** 源码与可独立运行的 macOS Apple Silicon 游戏。双击根目录 `打开演化试玩.command`，优先运行 `~/Applications/EvolutionOrganismDemo.app`，继续原来的v19世界。本机游戏本体保存在 `~/Applications/EvolutionOrganismDemo.app`，Game目录只保留校验清单，不再设置同名应用链接，避免重复搜索入口。运行游戏不需要Unity编辑器、Unity Hub或Unity CLI。游戏包备份见私有仓库 [v0.20.0 Release](https://github.com/WzjAurelien/evolution-organism/releases/tag/v0.20.0)。源码、保留数据、清理范围与重新开发说明见 [ARCHIVE.md](ARCHIVE.md)。
 
 构建缓存和大量历史试验输出不再保留，轻量验收证据集中在 [docs/release-v20](docs/release-v20/README.md)。以下版本记录与设计规格作为历史保留，未完成能力没有因此变成已实现。
 
