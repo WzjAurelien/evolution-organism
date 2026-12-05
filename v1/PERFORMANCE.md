@@ -64,9 +64,16 @@ Unity 官方说明纯可序列化数据可以在后台使用 JsonUtility；本�
 
 普通启动的原世界曾出现每帧约150ms、实际0.5×而脚本更新约20ms的情况。仅针对本应用关闭App Nap的对照连续一分多钟恢复到约4×且无>100ms帧。接入 `MacSimulationActivity.cs`，通过NSProcessInfo声明用户启动的持续演化活动，并在暂停时结束活动；该方式遵循 [Apple的长时任务说明](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/power_efficiency_guidelines_osx/PrioritizeWorkAtTheAppLevel.html)，使用 [允许闲置睡眠的选项](https://developer.apple.com/documentation/foundation/processinfo/activityoptions/userinitiatedallowingidlesystemsleep)。
 
-但是本机macOS27实测仅有活动声明仍会在运行一段时间后限速，`v10-native-activity-monitor.json` 保留这个失败结果，不能声称原生活动声明单独解决问题。因此本机另对 `com.zijin.evolutionorganism.demo` 设置 `NSAppSleepDisabled=true`，最终复测记录在 `v10-native-appnap-monitor.json`。这是本应用专用偏好，不改其他应用或系统睡眠设置；电脑睡眠期间仍不会计算。该设置随本机用户偏好保存，单独复制应用到别的Mac不包含它。
+但是本机macOS27实测仅有活动声明仍会在运行一段时间后限速，`v10-native-activity-monitor.json` 保留这个失败结果，不能声称原生活动声明单独解决问题。因此本机另对 游戏的 Bundle Identifier 设置 `NSAppSleepDisabled=true`，最终复测记录在 `v10-native-appnap-monitor.json`。这是本应用专用偏好，不改其他应用或系统睡眠设置；电脑睡眠期间仍不会计算。该设置随本机用户偏好保存，单独复制应用到别的Mac不包含它。
 
-本机安装配置命令为 `defaults write com.zijin.evolutionorganism.demo NSAppSleepDisabled -bool YES`，撤销为 `defaults delete com.zijin.evolutionorganism.demo NSAppSleepDisabled`，更改后需正常重启应用。暂停仍由游戏停止演化计算；偏好本身不随暂停反复修改。
+从解压后的 Release 根目录运行以下命令，按包内实际标识符设置偏好。更改后正常重启游戏。暂停仍由游戏停止演化计算，偏好不会随暂停切换。
+
+```sh
+bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Game/EvolutionOrganismDemo.app/Contents/Info.plist) &&
+  defaults write "$bundle_id" NSAppSleepDisabled -bool YES
+```
+
+撤销时，在同一个 shell 中运行 `defaults delete "$bundle_id" NSAppSleepDisabled`。
 
 最终原世界普通启动后，一分钟连续运行推进240.4模拟秒，7次遥测样本的实际倍率为3.985–4.024，记录到的帧间隔窗口最大30.69ms，没有>100ms的采样窗口。原世界保持运行，完整报告为 `Validation/v10-native-appnap-monitor.json`。
 

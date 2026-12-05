@@ -49,7 +49,7 @@ slime 慢速接地蠕动；微小或支撑不足的突起允许保留和继承�
 
 ## 存档与后台
 
-独立应用使用 `~/Library/Application Support/Zijin/Evolution Organism Demo/ecology-demo-v6.json`，编辑器使用同目录下 `ecology-demo-v6-editor.json`。旧 v2/v3/v4/v5 存档保留，新版不自动覆盖；v6 文件不存在时自动从 v5 迁移。
+独立应用在 Unity 的应用数据目录中使用 `ecology-demo-v6.json`，编辑器使用该目录下的 `ecology-demo-v6-editor.json`。旧 v2/v3/v4/v5 存档保留，新版不自动覆盖；v6 文件不存在时自动从 v5 迁移。
 
 每分钟自动保存，正常退出也保存。文件保存包含世界、地块草和树叶及恢复时间、尸体、基因、亲缘、随机状态、根节点姿态速度、繁殖双方及其进度、健康和追捕状态。程序腿的脚点和当前搬脚阶段在恢复时重建，不能承诺动力学轨迹逐帧完全一致。旁边的 `.status.json` 记录真实世界时间、帧数、焦点、种群、出生、物理体、精细区块和内存。
 

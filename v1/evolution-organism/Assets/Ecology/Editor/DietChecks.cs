@@ -55,7 +55,11 @@ namespace Ecology.Editor
             for(int i=0;i<30;i++)combat.Step();Check(combat.state.predationDeaths==1&&large.kills==1&&large.meatEaten>0,"Contact capture/meat transfer failed");combat.AssertInvariants();
             var restored=new Simulation(JsonUtility.FromJson<WorldState>(JsonUtility.ToJson(combat.state))){externalMotion=true,lineOfSight=(a,b)=>true};
             for(int i=0;i<100;i++){combat.Step();restored.Step();}
-            if(JsonUtility.ToJson(combat.state)!=JsonUtility.ToJson(restored.state)){File.WriteAllText("/tmp/ecology-rule-original.json",JsonUtility.ToJson(combat.state));File.WriteAllText("/tmp/ecology-rule-restored.json",JsonUtility.ToJson(restored.state));}
+            if(JsonUtility.ToJson(combat.state)!=JsonUtility.ToJson(restored.state)){
+                string diagnostics=Path.GetTempPath();
+                File.WriteAllText(Path.Combine(diagnostics,"ecology-rule-original.json"),JsonUtility.ToJson(combat.state));
+                File.WriteAllText(Path.Combine(diagnostics,"ecology-rule-restored.json"),JsonUtility.ToJson(restored.state));
+            }
             Check(combat.state.rng==restored.state.rng && combat.state.births==restored.state.births && combat.state.deaths==restored.state.deaths && Math.Abs(combat.state.plantConsumed-restored.state.plantConsumed)<.001 && Math.Abs(combat.state.meatConsumed-restored.state.meatConsumed)<.001 && Math.Abs(combat.state.creatures[0].energy-restored.state.creatures[0].energy)<.001,"Plant/health/pursuit save-resume mismatch");combat.AssertInvariants();
             double stockDifference=0;for(int i=0;i<VegetationField.Count;i++)stockDifference=Math.Max(stockDifference,Math.Max(Math.Abs(combat.state.grass[i]-restored.state.grass[i]),Math.Abs(combat.state.leaves[i]-restored.state.leaves[i])));
             Check(stockDifference<1e-9,"Saved plant inventory changed materially");

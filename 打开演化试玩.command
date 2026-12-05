@@ -1,10 +1,7 @@
 #!/bin/zsh
 set -e
 ecology_root="${0:A:h}"
-ecology_app="$HOME/Applications/EvolutionOrganismDemo.app"
-if [[ ! -d "$ecology_app" ]]; then
-  ecology_app="$ecology_root/Game/EvolutionOrganismDemo.app"
-fi
+ecology_app="$ecology_root/Game/EvolutionOrganismDemo.app"
 if [[ ! -d "$ecology_app" ]]; then
   ecology_app="$ecology_root/v1/evolution-organism/Builds/EvolutionOrganismDemo.app"
 fi
@@ -13,7 +10,22 @@ if [[ ! -d "$ecology_app" ]]; then
   exit 1
 fi
 ecology_app="${ecology_app:A}"
-ecology_base="$HOME/Library/Application Support/Zijin/Evolution Organism Demo"
+ecology_info="$ecology_app/Contents/Resources/Data/app.info"
+if [[ ! -r "$ecology_info" ]]; then
+  print -u2 "游戏包缺少应用信息，请完整解压游戏包或重新构建。"
+  exit 1
+fi
+ecology_info_text="$(< "$ecology_info")"
+ecology_metadata=("${(@f)ecology_info_text}")
+ecology_company="${ecology_metadata[1]%$'\r'}"
+ecology_product="${ecology_metadata[2]%$'\r'}"
+if [[ -z "$ecology_company" || -z "$ecology_product" ||
+      "$ecology_company" == */* || "$ecology_product" == */* ||
+      "$ecology_company" == (.|..) || "$ecology_product" == (.|..) ]]; then
+  print -u2 "游戏包中的公司名或产品名无效，请完整解压游戏包或重新构建。"
+  exit 1
+fi
+ecology_base="$HOME/Library/Application Support/$ecology_company/$ecology_product"
 ecology_data="$ecology_base/v19-playground"
 mkdir -p "$ecology_data"
 if [[ ! -f "$ecology_data/initial-world.json" ]]; then

@@ -30,6 +30,6 @@ Playgrounds/*
 **/__pycache__/
 *.py[cod]
 
-# Frozen native game is kept locally and backed up as a private GitHub release.
+# The native game is distributed as a GitHub Release asset.
 /Game/
 **/*.slnx

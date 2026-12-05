@@ -1,16 +1,31 @@
 # Evolution Organism — 持续生态演化世界
 
+本项目已于 2026-10-23 **归档**，不再开发。最终版本为 **v20 / 0.20.0**。
+
+## 运行步骤
+
+### 从 Release 包运行
+
+1. 在 [v0.20.0 Release](https://github.com/WzjAurelien/evolution-organism/releases/tag/v0.20.0) 下载 `Evolution-Organism-v0.20.0-macOS-arm64.zip`，完整解压到本地文件夹。
+2. 在 Apple Silicon Mac（macOS 12 或以上）双击解压目录里的 `打开演化试玩.command`。保留 `Game/EvolutionOrganismDemo.app` 与 `Playgrounds/` 的原有目录结构。运行独立游戏无需安装 Unity。
+
+### 从源码运行
+
+1. 克隆本仓库，在 Unity Hub 中添加并用 **Unity 6000.6.5f1** 打开 `v1/evolution-organism/`。首次打开时等待 Unity 导入资源并还原包依赖。
+2. 打开 `Assets/Scenes/EcologyDemo.unity`，点击编辑器顶部的 **Play**。
+3. 如需从源码构建 macOS 应用，退出 Play 模式，选择 `Tools → Ecology → Build macOS Demo`，然后双击源码仓库根目录的 `打开演化试玩.command`。启动脚本会查找仓库内的构建输出。
+
+源码范围、存档位置和归档说明见 [ARCHIVE.md](ARCHIVE.md)。
+
+## 项目简介
+
 本项目想做一个能在本机后台持续运行的三维生态世界。生物从简单的小 slime 起步，通过觅食、生存、双亲繁殖、遗传和随机变异，逐渐出现新的身体结构和生存策略。世界提供地形、资源与作用规则，决定哪些变化有机会留下后代。
 
 生物在软件运行期间出生、生成身体、成长和死亡。当前演化改变基因与身体参数；控制网络是后续目标，不需要为每一只后代重新编写代码。潜在器官的作用可以提前定义，但出现的位置、数量、大小、连接方式与控制参数由遗传和变异产生。
 
-## 已停止开发并归档（2026-10-23）
-
-保留当前 **v20 / 0.20.0** 源码与可独立运行的 macOS Apple Silicon 游戏。双击根目录 `打开演化试玩.command`，优先运行 `~/Applications/EvolutionOrganismDemo.app`，继续原来的v19世界。本机游戏本体保存在 `~/Applications/EvolutionOrganismDemo.app`，Game目录只保留校验清单，不再设置同名应用链接，避免重复搜索入口。运行游戏不需要Unity编辑器、Unity Hub或Unity CLI。游戏包备份见私有仓库 [v0.20.0 Release](https://github.com/WzjAurelien/evolution-organism/releases/tag/v0.20.0)。源码、保留数据、清理范围与重新开发说明见 [ARCHIVE.md](ARCHIVE.md)。
-
 构建缓存和大量历史试验输出不再保留，轻量验收证据集中在 [docs/release-v20](docs/release-v20/README.md)。以下版本记录与设计规格作为历史保留，未完成能力没有因此变成已实现。
 
-## 当前状态与打开方式
+## 当前状态与版本记录
 
 草斑显示修复与验证见 [0.19.1 吃草后的模型变化](v1/GRASS_VISUALS.md)。
 
@@ -18,13 +33,9 @@
 
 v19 已实现：生物会积累亲身走过的路线，调用这些经验绕行并继续按当前身体复核；觅食计划精确到草斑，减少反复改目标。个体面板新增“行为”页，可查看目标、路费、食物计划和个人记忆小图。具体机制与实际物理验收见 [v19 路线记忆与行为](v1/COGNITIVE_NAVIGATION.md)。v18的运动、遗传存档、安全保存和谱系改进继续保留，见 [v18 品质与验收](v1/PRODUCT_QUALITY.md)。
 
-双击根目录 `打开演化试玩.command` 打开新版。首次会把之前的v18试玩当前世界复制到独立的 `v19-playground`，缺少v18时回退v17；旧世界原文件保留。创建新世界也使用独立存档，之后启动会继续所选世界。
+独立试玩使用应用数据目录中的 `v19-playground`。首次启动时如有 v18 试玩存档，会复制当时选中的世界，缺少 v18 时使用 v17 存档。旧世界原文件保留。创建新世界也使用独立存档，之后启动会继续所选世界。
 
-### 从 Git 仓库运行
-
-仓库根目录包含本说明、`v1/` 下的设计文档和 Unity 工程。使用 Unity Hub 打开 `v1/evolution-organism/`，编辑器版本为 `6000.6.5f1`；首次打开会重新生成 Library 并恢复包依赖。打开 `Assets/Scenes/EcologyDemo.unity` 后可在编辑器运行。
-
-Git 不包含 Unity 缓存、macOS 构建包、`Validation/` 本机验收输出、历史备份或个人运行存档。从GitHub下载Release游戏包即可独立运行。若要自行重新构建，先在编辑器停止运行模式，执行菜单 `Tools → Ecology → Build macOS Demo`，构建成功后再双击根目录 `打开演化试玩.command`。仓库保留 `Playgrounds/v17-initial-world.json` 作为独立试玩初始世界；后续进度保存到应用数据目录。
+仓库保留 `Playgrounds/v17-initial-world.json`，供独立试玩作为初始世界。Git 不包含 Unity 缓存、macOS 构建包、`Validation/` 验收输出、历史备份或个人运行存档。
 
 v17 将种群容量改为可配置（新世界默认128，旧世界保持72），加入按身体能力工作的局部地形 A*、真实路点与路费，并重写翼面配平和目标控制。实际绕障、128只自然繁殖续跑、100Hz有限燃料飞行和受控降落已通过；50/200Hz飞行对照未通过，192/256容量仍为试验。详见 [本轮开发与验收](v1/NAVIGATION_FLIGHT.md)。
 

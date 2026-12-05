@@ -91,7 +91,7 @@
 
 ## 试玩入口与界面验收
 
-双击项目根目录的 `打开演化试玩.command`。项目 `Playgrounds/v17-initial-world.json` 保留已验证的128只世界种子；实际试玩读写放在 `~/Library/Application Support/Zijin/Evolution Organism Demo/v17-playground/`，保存、读取和自动保存均使用其中的 `world.json`。再次打开继续自己的试玩进度，不重新覆盖种子，也不覆盖原正式世界。
+双击项目根目录的 `打开演化试玩.command`。项目 `Playgrounds/v17-initial-world.json` 保留已验证的128只世界种子；实际试玩读写放在应用数据目录的 `v17-playground/` 中，保存、读取和自动保存均使用其中的 `world.json`。再次打开继续自己的试玩进度，不重新覆盖种子，也不覆盖原正式世界。
 
 实际通过 Launch Services 打开时，最初把源世界放在桌面项目目录会使主线程停在文件打开调用，界面无法响应；从工具子进程启动的压力测试未复现这个等待。改用应用自己的数据目录后立即恢复启动与交互，符合桌面访问拦截的解释；没有授予应用额外的桌面目录权限。
 
